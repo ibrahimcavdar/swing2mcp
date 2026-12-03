@@ -2,12 +2,15 @@ name: Pages
 
 # Publishes the web site to GitHub Pages: site/index.html, and the documents under docs/ as pages in the
 # same look (site/build.py). The documents are taken from the tag of the latest release, not from main:
-# the site describes what a user can install. So after a release the site changes with the next push
-# to site/ (the version numbers in index.html change then anyway), or by running this workflow by hand.
+# the site describes what a user can install. So it is published again when the Release workflow has
+# finished (the tag of the new release exists then), as well as on a push to site/ and by hand.
 on:
   push:
     branches: [main]
     paths: ['site/**', '.github/workflows/pages.yml']
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +24,8 @@ concurrency:
 
 jobs:
   deploy:
+    # not after a release run that failed
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
