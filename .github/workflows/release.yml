@@ -5,13 +5,17 @@
 # public until someone presses "Publish" at https://central.sonatype.com/publishing/deployments
 # ("Drop" discards it instead). Once published, a version can never be changed or removed.
 #
+# A rehearsal is a tag `rehearsal-N`: the same build, signatures and upload with the version
+# 0.0.0-rehearsal-N, but no GitHub release, so nobody is notified and nothing is announced. Press "Drop"
+# for its upload, then delete the tag.
+#
 # Repository secrets: CENTRAL_TOKEN_USERNAME, CENTRAL_TOKEN_PASSWORD (a Central Portal user token),
 # GPG_PRIVATE_KEY (ASCII-armored), GPG_PASSPHRASE.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "rehearsal-*"]
 
 permissions:
   contents: write
@@ -38,10 +42,14 @@ jobs:
           CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          case "$GITHUB_REF_NAME" in
+            v*) VERSION="${GITHUB_REF_NAME#v}" ;;
+            *) VERSION="0.0.0-$GITHUB_REF_NAME" ;;
+          esac
           xvfb-run -a mvn -B -ntp -Prelease -Drevision="$VERSION" deploy
           cp mcp/target/swing2mcp.jar "swing2mcp-$VERSION.jar"
       - name: GitHub release
+        if: startsWith(github.ref_name, 'v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
