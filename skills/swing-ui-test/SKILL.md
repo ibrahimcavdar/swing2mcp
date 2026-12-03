@@ -102,8 +102,9 @@ Two kinds of component have parts that cannot be named this way:
 
 - A component that paints itself (a snapshot line with `custom-painted`): use the mouse at a point of it,
   with the x and y that worked in the `click`, `drag` and `hover` tools: `clickAt(x, y)`,
-  `doubleClickAt(x, y)`, `rightClickAt(x, y)`, `drag(fromX, fromY, toX, toY)`, `hoverAt(x, y)`. Check the
-  result in what the application shows elsewhere, or in the component's `screenshot()`.
+  `doubleClickAt(x, y)`, `rightClickAt(x, y)`, `drag(fromX, fromY, toX, toY)`, `hoverAt(x, y)`, and
+  `scrollAt(x, y, notches)` for the `wheel` of the `hover` tool. Check the result in what the application
+  shows elsewhere, or in the component's `screenshot()`.
 - A table cell: `fillCell(row, column, text)` types into it, `selectInCell(row, column, option)` picks
   from its combo box, `clickCell(row, column)` clicks it. While a cell is being edited, the snapshot
   lists its editor under the table; an editor of another kind is reached there, e.g.
@@ -113,7 +114,9 @@ Two kinds of component have parts that cannot be named this way:
 ## Rules
 
 - **No sleeps.** Actions wait for their component; checks that start with `should` wait for what they
-  expect. If something needs longer than 10 seconds, raise `app.timeout(ms)` for that step.
+  expect. If a step needs longer than 10 seconds, call `app.timeout(ms)` before it and
+  `app.timeout(10000)` after it: the value stays for every step that follows, so a timeout left high
+  makes each later failure wait that long.
 - **Check what the user would check.** After an action, assert the visible result
   (`shouldExist`, `shouldHaveValue`, `shouldHaveCell`, `shouldContain`, `shouldShow`), not just that the
   click did not fail.
