@@ -11,7 +11,7 @@ and Linux only the paths differ.
 | JDK 17+ (a JDK, not a JRE) | Builds the project. The MCP server itself runs on Java 8 or newer; attaching to an open application needs a JDK |
 | Maven 3.6.3+ | `mvn install`, `mvn swing2mcp:setup`, `mvn swing2mcp:run` |
 | JDK 8 (optional) | Runs the demo applications on Java 8, close to the real target |
-| An AI tool, or Python 3.7+ | Claude Code, Cursor, Codex or OpenCode; or [scripts/mcp-steps.py](../scripts/mcp-steps.py) to call the tools by hand |
+| A coding agent, or Python 3.7+ | Claude Code, Cursor, Codex or OpenCode; or [scripts/mcp-steps.py](../scripts/mcp-steps.py) to call the tools by hand |
 
 ## 1. Build
 
@@ -21,14 +21,14 @@ mvn install
 
 - [ ] `BUILD SUCCESS` for all modules, including the end-to-end tests.
 
-## 2. Connect the AI tool
+## 2. Connect the coding agent
 
 ```bat
 cd demo-app
 mvn swing2mcp:setup
 ```
 
-- [ ] It lists the AI tools, marks the ones found on this machine, and asks which to connect.
+- [ ] It lists the coding agents, marks the ones found on this machine, and asks which to connect.
 - [ ] It lists the changes it is about to make and waits for a yes; with "n" nothing changes.
 - [ ] After a yes: the MCP server jar is under `.swing2mcp\bin` in the user folder, and each chosen tool
   has an entry named `swing` in its user settings, with correct absolute paths. Nothing was written into
@@ -39,7 +39,7 @@ mvn swing2mcp:setup
 - [ ] `setup` asks about the `swing-ui-test` skill after the tools; with yes, each chosen tool has
   `swing-ui-test/SKILL.md` in its skills folder, and `uninstall` removes it and leaves other skills alone.
 
-Open the AI tool in the `demo-app` folder.
+Open the coding agent in the `demo-app` folder.
 
 ## 3. Run and use the application
 
@@ -135,14 +135,14 @@ Run `mvn install` first. Tools that are not on `PATH` are also looked up under `
 |---|---|---|
 | `powershell -ExecutionPolicy Bypass -File scripts\windows-manual-test.ps1 ctrlc` | Opens demo-app with `mvn swing2mcp:run` | Press Ctrl+C in the terminal when the window opens. The script prints PASSED or FAILED |
 | `powershell -ExecutionPolicy Bypass -File scripts\windows-manual-test.ps1 screenshot` | Opens the application on Java 8 and on the server's JDK, logs in and saves screenshots under `demo-app\target\manual-test` | Compare the images with the windows on the screen, then press Enter |
-| `powershell -ExecutionPolicy Bypass -File scripts\windows-manual-test.ps1 ai` | Writes the AI tool settings, copies the first prompt to the clipboard and opens the application | Open the AI tool in `demo-app` and paste the prompt |
+| `powershell -ExecutionPolicy Bypass -File scripts\windows-manual-test.ps1 ai` | Writes the coding agent settings, copies the first prompt to the clipboard and opens the application | Open the coding agent in `demo-app` and paste the prompt |
 
 If JDK 8 is somewhere else: `... screenshot -Java8Home "C:\path\jdk8"`.
 
 ## Reporting a problem
 
-- Which step, which version or commit, which AI tool.
-- The full error message as the AI tool shows it; for Maven errors the output of `mvn -e ...`.
+- Which step, which version or commit, which coding agent.
+- The full error message as the coding agent shows it; for Maven errors the output of `mvn -e ...`.
 - The latest file under `.swing2mcp\logs` in the user folder (for applications started with `launch_app`).
 - `java -version` of both the Java that runs the MCP server and the one that runs the application.
 - Whether the user folder path contains a space or non-ASCII characters.

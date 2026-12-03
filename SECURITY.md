@@ -14,13 +14,13 @@ How access to the agent is limited:
 - The port and token are written to `~/.swing2mcp/jvms/<pid>.properties` and deleted when the application
   exits. The file is readable only by its owner; on Windows this relies on the permissions of the user
   profile folder.
-- The MCP server talks to the AI tool over stdio; it opens no network port.
+- The MCP server talks to the coding agent over stdio; it opens no network port.
 
 Anyone who can read that file, which normally means a process running as the same user, can control the
 application. That is the same level of access the Java Attach API already gives to such a process.
 
-swing2mcp itself sends nothing off the machine. What the AI tool does with the snapshots and
-screenshots it receives, including whether they leave the machine, depends on the AI tool and the model
+swing2mcp itself sends nothing off the machine. What the coding agent does with the snapshots and
+screenshots it receives, including whether they leave the machine, depends on the coding agent and the model
 you connect.
 
 ## Reporting a vulnerability

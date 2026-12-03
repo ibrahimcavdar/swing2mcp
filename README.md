@@ -2,13 +2,16 @@
 
 [![ibrahimcavdar/swing2mcp MCP server](https://glama.ai/mcp/servers/ibrahimcavdar/swing2mcp/badges/score.svg)](https://glama.ai/mcp/servers/ibrahimcavdar/swing2mcp)
 
-swing2mcp lets AI coding tools **see and use** legacy Java Swing applications, without touching their
-code.
+With swing2mcp your AI coding agent **runs your Java Swing application and checks its own work**. Your
+code does not change.
 
-On the web, an AI tool can open the page and check its own work, with tools such as Playwright. For
-Swing applications that loop is usually missing: the AI tool writes code that it cannot try. swing2mcp
-closes the loop. The AI tool reads the screen as text, clicks and types like a user, and sees the
-result of a code change without a restart.
+On the web, a coding agent can open the page and check its own work, with tools such as Playwright. In
+a Swing application it could not: it wrote code that it had no way to try, short of taking over the
+screen and the mouse. swing2mcp works from inside the application instead. It is loaded into the
+application's JVM the way a profiler or a debugger is (the JVM's standard `-javaagent` mechanism), gives
+the coding agent the screen as text and uses the real Swing components for it (buttons, fields, tables,
+menus), without your mouse and without the window in front. After a code change the coding agent can
+reload the code without a restart and look again.
 
 It works with Claude Code, Cursor, Codex, OpenCode and any tool that supports MCP, also with a local
 model.
@@ -19,7 +22,7 @@ model.
 
 ```mermaid
 flowchart LR
-    ai["<b>AI tool</b><br/>Claude Code, Cursor, Codex, OpenCode<br/>or any MCP client, also with a local model"]
+    ai["<b>Coding agent</b><br/>Claude Code, Cursor, Codex, OpenCode<br/>or any MCP client, also with a local model"]
     server["<b>swing2mcp MCP server</b><br/>Java 8+"]
     subgraph jvm["JVM of your application (Java 8+)"]
         agent["<b>swing2mcp agent</b><br/>Java agent, no dependencies"]
@@ -30,8 +33,8 @@ flowchart LR
     server <-->|"HTTP on 127.0.0.1<br/>random port + token"| agent
 ```
 
-swing2mcp runs on your machine and sends nothing off it. What the AI tool does with the screen content
-it reads depends on the AI tool and the model you connect; with a local model, nothing leaves the
+swing2mcp runs on your machine and sends nothing off it. What the coding agent does with the screen content
+it reads depends on the coding agent and the model you connect; with a local model, nothing leaves the
 machine.
 
 ## Quick start (Maven project)
@@ -50,13 +53,13 @@ machine.
 </build>
 ```
 
-**2. Connect your AI tool.** Once per machine:
+**2. Connect your coding agent.** Once per machine:
 
 ```bash
 mvn swing2mcp:setup
 ```
 
-The command asks which of your AI tools to connect (Claude Code, Cursor, Codex, OpenCode), lists the
+The command asks which of your coding agents to connect (Claude Code, Cursor, Codex, OpenCode), lists the
 changes it is about to make, and waits for your yes. It then:
 
 - copies the MCP server to `~/.swing2mcp/bin`
@@ -64,7 +67,7 @@ changes it is about to make, and waits for your yes. It then:
 
 Nothing else on your machine changes, and nothing is added to your project.
 `mvn swing2mcp:uninstall` removes all of it again. For other MCP clients, or to do it by hand, see
-[Connecting an AI tool by hand](docs/usage.md#connecting-an-ai-tool-by-hand).
+[Connecting a coding agent by hand](docs/usage.md#connecting-a-coding-agent-by-hand).
 
 **3. Start your application with swing2mcp**, instead of your usual way:
 
@@ -73,13 +76,13 @@ mvn swing2mcp:run
 ```
 
 It compiles the project and starts your application in its own Java process, with the swing2mcp agent
-loaded into it. The application behaves as always; the agent is what lets the AI tool see and use it.
+loaded into it. The application behaves as always; the swing2mcp agent is what lets the coding agent see and use it.
 Close the application or press Ctrl+C, and both stop. Nothing is written into your jar or your code.
 
 Main class not found? Add `-Dswing2mcp.mainClass=com.example.Main`. Application already open? See
 [Connecting to an application that is already open](docs/usage.md#connecting-to-an-application-that-is-already-open).
 
-**4. Tell the AI tool what you want it to do**, for example: *"Log in with admin/admin,
+**4. Tell the coding agent what you want it to do**, for example: *"Log in with admin/admin,
 add a customer named Ali Veli from İzmir and check that it shows up in the table."* That prompt works
 as it is on the [demo application](demo-app/README.md).
 
@@ -91,21 +94,21 @@ as it is on the [demo application](demo-app/README.md).
 
 ## Beyond the quick start
 
-- **An application that is already open.** Say *"connect to the open application"*: the AI tool
+- **An application that is already open.** Say *"connect to the open application"*: the coding agent
   attaches without a restart, and the logged-in session and open screens are kept.
   [More](docs/usage.md#connecting-to-an-application-that-is-already-open)
-- **Hot reload.** The AI tool changes the code, compiles it and applies the change to the running
+- **Hot reload.** The coding agent changes the code, compiles it and applies the change to the running
   application, without a restart.
   [More](docs/usage.md#seeing-code-changes-without-a-restart-hot-reload)
-- **Spring.** In Spring applications the AI tool can list the screens and open one directly, with no
+- **Spring.** In Spring applications the coding agent can list the screens and open one directly, with no
   extra setting. [More](docs/usage.md#spring-applications)
-- **Tests without an AI tool (experimental).** The steps the AI tool did in your application can be
+- **Tests without a coding agent (experimental).** The steps the coding agent did in your application can be
   written down as a plain Java test that runs on a build server, with no AI and no MCP.
   [More](docs/testing.md)
 - **Options and other setups.** [`swing2mcp:run` options](docs/usage.md#swing2mcprun-options),
-  [connecting an AI tool by hand](docs/usage.md#connecting-an-ai-tool-by-hand).
+  [connecting a coding agent by hand](docs/usage.md#connecting-a-coding-agent-by-hand).
 
-## What the AI tool can use
+## What the coding agent can use
 
 | Tool | Description |
 |---|---|
@@ -126,7 +129,7 @@ as it is on the [demo application](demo-app/README.md).
 | `hot_reload` | Applies compiled code changes without a restart; rebuilds the screen if needed |
 | `spring_beans` | Lists the beans in Spring applications (screens are shown separately) |
 | `open_spring_bean` | Opens a Spring screen bean directly, without navigating the menu |
-| `launch_app` / `stop_app` | Starts / closes the application from the AI tool, for projects without Maven |
+| `launch_app` / `stop_app` | Starts / closes the application from the coding agent, for projects without Maven |
 
 Example snapshot:
 
@@ -152,7 +155,7 @@ run, and the window does not have to be in front. Details: [How actions behave](
 
 ## How does it work?
 
-The AI tool starts the MCP server as a local process and talks to it over stdio. The agent lives inside
+The coding agent starts the MCP server as a local process and talks to it over stdio. The swing2mcp agent lives inside
 the application's JVM, so it reads the screen as text from the component tree instead of from pixels,
 and it works while the window is in the background.
 
@@ -161,8 +164,8 @@ The agent gets into the application in one of three ways, always on an explicit 
 | How | Who starts it |
 |---|---|
 | `mvn swing2mcp:run` | You start the application from Maven, with the agent |
-| `launch_app` | The AI tool starts the application with a command you would use yourself |
-| `connect_app` | The AI tool attaches to an application that is already running |
+| `launch_app` | The coding agent starts the application with a command you would use yourself |
+| `connect_app` | The coding agent attaches to an application that is already running |
 
 The agent listens only on `127.0.0.1`, with a random port and token. More on this in
 [SECURITY.md](SECURITY.md); a request step by step in [docs/usage.md](docs/usage.md#how-a-request-travels);

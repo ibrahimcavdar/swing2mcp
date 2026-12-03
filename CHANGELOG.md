@@ -17,7 +17,7 @@ between releases.
   ref. Unlike a ref, a locator is the same every time the application runs. See
   [docs/testing.md](docs/testing.md).
 - Experimental test library, `swing2mcp-test`: tests written in Java use the application through the
-  agent, without MCP or an AI tool, for example
+  agent, without MCP or a coding agent, for example
   `app.textField("Quantity").fill("3"); app.button("Add").click();`. Its jar contains no MCP code.
   The API may still change. See [docs/testing.md](docs/testing.md).
 - The snapshot shows the editor of a table cell while the cell is being edited (`editing row 0 col 1
@@ -30,9 +30,11 @@ between releases.
   not Swing, so nothing inside it can be seen or used; actions on the other windows are
   refused while it is open, as a user could not reach them either, and `handle_dialog` with
   `button=cancel` closes it without a file.
-- `swing2mcp:setup` can also give the chosen AI tools a skill, `swing-ui-test`, that tells them how to
+- `swing2mcp:setup` can also give the chosen coding agents a skill, `swing-ui-test`, that tells them how to
   write a `swing2mcp-test` test for a scenario they walked through. Setup asks; in scripts pass
   `-Dswing2mcp.skill=true`. `swing2mcp:uninstall` removes it.
+- Each release has an MCPB bundle (`swing2mcp-<version>.mcpb`), the form in which the official MCP Registry
+  lists a server.
 
 ### Changed
 

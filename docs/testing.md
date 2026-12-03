@@ -3,7 +3,7 @@
 > **Experimental.** The test library is new; its API may still change between releases.
 
 A test written with `swing2mcp-test` starts your application, uses it like a user and checks what it
-shows. The test is plain Java. No MCP server and no AI tool is involved when it runs, and the application
+shows. The test is plain Java. No MCP server and no coding agent is involved when it runs, and the application
 is not changed.
 
 ```java
@@ -30,7 +30,7 @@ try (SwingApp app = SwingApp.launch(Main.class)) {
 - [Checking things](#checking-things)
 - [When a test fails](#when-a-test-fails)
 - [Less common components](#less-common-components)
-- [Writing tests with an AI tool](#writing-tests-with-an-ai-tool)
+- [Writing tests with a coding agent](#writing-tests-with-a-coding-agent)
 - [Running on a build server](#running-on-a-build-server)
 - [Limits](#limits)
 - [All methods](#all-methods)
@@ -101,8 +101,8 @@ state.
 
 ## Finding components
 
-The library sees the application as a snapshot: a text outline of what is on screen, the same one the AI
-tools get. `System.out.println(app.snapshot())` prints it:
+The library sees the application as a snapshot: a text outline of what is on screen, the same one the
+coding agents get. `System.out.println(app.snapshot())` prints it:
 
 ```
 - frame "Customers" [ref=e1] active
@@ -299,22 +299,22 @@ map.scrollAt(120, 80, -3);       // the mouse wheel there: 3 notches up; scroll(
 byte[] png = map.screenshot();   // the component as it is painted now
 ```
 
-## Writing tests with an AI tool
+## Writing tests with a coding agent
 
-The AI tool sees the application through the same snapshot, so `button "Save"` there is
-`app.button("Save")` in a test. A good way to get a test is to ask the AI tool to walk through a scenario
+The coding agent sees the application through the same snapshot, so `button "Save"` there is
+`app.button("Save")` in a test. A good way to get a test is to ask the coding agent to walk through a scenario
 in the running application and then write down what it did.
 
 The swing2mcp tools (`click`, `type_text` and the others) also take a locator wherever they take a ref:
-`click` with `button "Save"` or `field=btnSave` instead of `e24`. An AI tool that walks through the
+`click` with `button "Save"` or `field=btnSave` instead of `e24`. A coding agent that walks through the
 scenario this way has already tried the locators of the test in the real application.
 
-The test itself always starts its own copy of the application. The copy the AI tool is looking at stays
-open next to it; if your application cannot run twice (it locks a file or a port), the AI tool has to
+The test itself always starts its own copy of the application. The copy the coding agent is looking at stays
+open next to it; if your application cannot run twice (it locks a file or a port), the coding agent has to
 close its copy before it runs the test.
 
-[skills/swing-ui-test/SKILL.md](../skills/swing-ui-test/SKILL.md) holds these instructions in a form an AI
-tool can follow. `mvn swing2mcp:setup` asks whether to add this skill to the AI tools it connects; then
+[skills/swing-ui-test/SKILL.md](../skills/swing-ui-test/SKILL.md) holds these instructions in a form a
+coding agent can follow. `mvn swing2mcp:setup` asks whether to add this skill to the coding agents it connects; then
 "write a test for adding a customer" is enough.
 
 ## Running on a build server

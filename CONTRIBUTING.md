@@ -39,7 +39,7 @@ Why it is built this way: [docs/design.md](docs/design.md).
 ## Testing
 
 `mvn install` (or `mvn verify`) runs the end-to-end tests in `e2e-tests`. They start the built MCP server
-jar and use `demo-app` through it, exactly as an AI tool does: the application window opens for a few
+jar and use `demo-app` through it, exactly as a coding agent does: the application window opens for a few
 seconds. On a machine without a display they are skipped; on Linux, `xvfb-run mvn install` gives them
 one. `-DskipTests` leaves them out.
 
@@ -48,7 +48,7 @@ still checked by hand against the demo applications:
 
 - [docs/manual-testing.md](docs/manual-testing.md) is the checklist.
 - When you fix a bug or add a tool, add a test for it if the demo application can show it.
-- [scripts/mcp-steps.py](scripts/mcp-steps.py) drives the MCP server without an AI tool: it runs tool
+- [scripts/mcp-steps.py](scripts/mcp-steps.py) drives the MCP server without a coding agent: it runs tool
   calls given as JSON lines (description at the top of the file).
 - Check with the application on Java 8 as well as on a current JDK (`-Dswing2mcp.javaHome=...`).
 - If you change the demo sources while testing hot reload, restore them with

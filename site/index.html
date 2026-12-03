@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%234d7a97'/%3E%3Crect x='5' y='7' width='22' height='18' fill='%23fff'/%3E%3Crect x='5' y='7' width='22' height='5' fill='%23f8981d'/%3E%3C/svg%3E">
-<title>swing2mcp: AI tools that can see and use Java Swing applications</title>
-<meta name="description" content="swing2mcp lets AI coding tools see and use legacy Java Swing applications, without touching their code. Java 8 and newer, open source, runs on your machine.">
+<title>swing2mcp: AI coding agents that run and check Java Swing applications</title>
+<meta name="description" content="With swing2mcp your AI coding agent runs your Java Swing application and checks its own work, from inside the application and without changes to your code. Java 8 and newer, open source, runs on your machine.">
 <style>
 /* Styled after the API documentation every Java developer has read. */
 :root {
@@ -205,11 +205,12 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
 
 <main>
   <div id="overview" class="hero">
-    <p class="sig">AI tool  &#8644;  swing2mcp  &#8644;  your Swing application</p>
-    <h1>AI tools that can see and use your Java Swing application</h1>
-    <p class="lead">On the web, an AI tool can open the page and check its own work, with tools such as
-      Playwright. For Swing applications that loop is usually missing: the AI tool writes code that it
-      cannot try. swing2mcp closes the loop, without touching your application's code.</p>
+    <p class="sig">Coding agent  &#8644;  swing2mcp  &#8644;  your Swing application</p>
+    <h1>Your AI coding agent runs your Swing app and checks its own work</h1>
+    <p class="lead">On the web, a coding agent can open the page and check its own work, with tools such as
+      Playwright. In a Swing application it could not, short of taking over the screen and the mouse.
+      swing2mcp works from inside the application: no changes to your code, and your mouse stays
+      yours.</p>
     <div class="cta">
       <a class="go" href="#quick-start">Quick start</a>
       <a class="alt" href="https://github.com/ibrahimcavdar/swing2mcp">View on GitHub</a>
@@ -225,10 +226,10 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
   <section id="how">
     <h2>How It Works</h2>
     <p class="intro">A small Java agent lives inside your application's JVM, so it reads the screen as text
-      from the component tree instead of from pixels. The AI tool talks to it through a local MCP server
+      from the component tree instead of from pixels. The coding agent talks to it through a local MCP server
       (MCP over stdio, then HTTP on 127.0.0.1 with a token). Watch one request travel. This is an illustration of the real tool calls, not a recording.</p>
     <div class="arch" id="arch">
-      <div class="box" id="n-ai">AI tool</div>
+      <div class="box" id="n-ai">Coding agent</div>
       <div class="wire" id="w-1"><span id="l-1">&nbsp;</span></div>
       <div class="box" id="n-mcp">MCP server</div>
       <div class="wire" id="w-2"><span id="l-2">&nbsp;</span></div>
@@ -246,7 +247,7 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
     </div>
     <div class="demo">
       <div class="pane">
-        <h3>AI tool</h3>
+        <h3>Coding agent</h3>
         <div class="log" id="log" aria-live="polite"></div>
       </div>
       <div class="pane">
@@ -274,9 +275,10 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
   <section id="about">
     <h2>Overview</h2>
     <div class="desc">
-      <p>swing2mcp lets AI coding tools <b>see and use</b> legacy Java Swing applications, without touching
-        their code. The AI tool reads the screen as text, clicks and types like a user, and sees the result
-        of a code change without a restart.</p>
+      <p>swing2mcp runs inside your application's JVM, loaded the way a profiler or a debugger is, next to
+        a small server that coding agents talk to. The coding agent gets the screen as text and uses the
+        <b>real Swing components</b> (buttons, fields, tables, menus). After a code change it can reload the
+        code without a restart and look again.</p>
     </div>
     <dl class="meta">
       <dt>Requires:</dt><dd>Java 8 or newer, Maven 3.6.3 or newer</dd>
@@ -301,8 +303,8 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
 &lt;/plugin&gt;</pre>
     </div>
     <div class="detail">
-      <h3>2. Connect your AI tool</h3>
-      <p>Once per machine. The command asks which of your AI tools to connect, lists the changes it is about
+      <h3>2. Connect your coding agent</h3>
+      <p>Once per machine. The command asks which of your coding agents to connect, lists the changes it is about
         to make, and waits for your yes. <code>mvn swing2mcp:uninstall</code> removes all of it again.</p>
 <pre>mvn swing2mcp:setup</pre>
     </div>
@@ -313,7 +315,7 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
 <pre>mvn swing2mcp:run</pre>
     </div>
     <div class="detail">
-      <h3>4. Tell the AI tool what you want it to do</h3>
+      <h3>4. Tell the coding agent what you want it to do</h3>
       <p>For example: <i>"Log in with admin/admin, add a customer named Ali Veli from İzmir and check that it
         shows up in the table."</i></p>
     </div>
@@ -359,7 +361,7 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
         <tr><td><b>hot_reload</b></td><td>Applies compiled code changes without a restart; rebuilds the screen if needed.</td></tr>
         <tr><td><b>spring_beans</b></td><td>Lists the beans in Spring applications (screens are shown separately).</td></tr>
         <tr><td><b>open_spring_bean</b></td><td>Opens a Spring screen bean directly, without navigating the menu.</td></tr>
-        <tr><td><b>launch_app</b> / <b>stop_app</b></td><td>Starts / closes the application from the AI tool, for projects without Maven.</td></tr>
+        <tr><td><b>launch_app</b> / <b>stop_app</b></td><td>Starts / closes the application from the coding agent, for projects without Maven.</td></tr>
       </tbody>
     </table>
   </section>
@@ -389,7 +391,7 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
     { log: ["dev", "Add a customer named Ali Veli from İzmir and check that it shows up in the table."],
       on: ["n-ai"], say: "You ask in plain language." },
     { log: ["call", "<b>snapshot</b><span class=\"res\">- frame \"ACME Customer Manager 3.2 - admin\" [ref=e10]\n  - textfield \"Full Name\" [ref=e18] value=\"\" field=txtName\n  - combobox \"City\" [ref=e20] value=\"Ankara\" field=cmbCity\n  - button \"Save\" [ref=e23] field=btnSave\n  - table [ref=e26] rows=3 field=tblCustomers</span>"],
-      hops: ["snapshot", "GET /snapshot", "read tree"], say: "The AI tool reads the screen as text." },
+      hops: ["snapshot", "GET /snapshot", "read tree"], say: "The coding agent reads the screen as text." },
     { log: ["call", "<b>type_text</b>(ref=e18, \"Ali Veli\")<span class=\"res\">Typed into \"Full Name\"</span>"],
       name: "Ali Veli", hot: "f-name",
       hops: ["type_text", "POST /type", "key events"], say: "It types like a user: listeners and validation run." },
@@ -400,9 +402,9 @@ footer .legal { padding: 10px max(22px, calc((100% - 1180px) / 2)) 26px; font-si
       saved: true, hot: "f-save",
       hops: ["click", "POST /click", "mouse click"], say: "The result shows the new row and the message." },
     { log: ["ai", "Done. Ali Veli from İzmir is in the table, in the last row."], saved: true,
-      on: ["n-ai"], say: "The AI tool reports back, having checked the result itself." }
+      on: ["n-ai"], say: "The coding agent reports back, having checked the result itself." }
   ];
-  var who = { dev: "Developer", ai: "AI tool" };
+  var who = { dev: "Developer", ai: "Coding agent" };
   var at = 0, playing = true, timer = null, typing = null;
   var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var $ = function (id) { return document.getElementById(id); };

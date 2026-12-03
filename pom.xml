@@ -10,7 +10,7 @@
   <version>${revision}</version>
   <packaging>pom</packaging>
   <name>swing2mcp</name>
-  <description>Lets AI coding tools see and use Java Swing applications over MCP, without changing their code.</description>
+  <description>Your AI coding agent runs your Swing app and checks its own work. No changes to your code. Java 8+.</description>
   <url>https://github.com/ibrahimcavdar/swing2mcp</url>
   <inceptionYear>2026</inceptionYear>
 

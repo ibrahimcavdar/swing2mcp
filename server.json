@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ibrahimcavdar/swing2mcp",
   "title": "swing2mcp",
-  "description": "Lets AI coding tools see and use legacy Java Swing applications through MCP. Java 8+.",
+  "description": "Your AI coding agent runs your Swing app and checks its own work. No changes to your code. Java 8+.",
   "repository": {
     "url": "https://github.com/ibrahimcavdar/swing2mcp",
     "source": "github"

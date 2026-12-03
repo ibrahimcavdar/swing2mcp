@@ -5,14 +5,14 @@ Why swing2mcp is built the way it is. For what it does and how to use it, see th
 ## Problem
 
 - The feedback loop of a legacy Swing application is long: a restart with login often takes more than a
-  minute, and an AI coding tool that changes the code has to go through it for every attempt.
+  minute, and a coding agent that changes the code has to go through it for every attempt.
 - There is nothing like Playwright for Swing: no way to connect to an open application, read the screen
   as text, press a button and check the result.
 
 ## Architecture
 
 ```
-AI tool ──MCP (stdio)──▶ MCP server (Java 8+) ──localhost HTTP + token──▶ agent (inside the application's JVM, Java 8+)
+Coding agent ──MCP (stdio)──▶ MCP server (Java 8+) ──localhost HTTP + token──▶ agent (inside the application's JVM, Java 8+)
 ```
 
 | Module | Java | Role |
@@ -33,7 +33,7 @@ Attach API. It has nothing to do with an AI agent.
 - **Nothing happens invisibly.** The agent is only placed into an application on an explicit request:
   `swing2mcp:run`, `launch_app`, or `connect_app` with a pid. Automatic connection applies only to
   applications that already have the agent.
-- **Any AI tool.** The connection is plain MCP; nothing is specific to one client.
+- **Any coding agent.** The connection is plain MCP; nothing is specific to one client.
 - **Few parts.** A user sees one thing, the Maven plugin. The agent and the MCP server come with it.
 - **Like a real user.** Actions go through the same code paths as a person's keyboard and mouse, so the
   application's listeners, validation and focus handling run.
@@ -62,7 +62,7 @@ Attach API. It has nothing to do with an AI agent.
 - Build integration starts with Maven; the build-specific part is thin, and the engine (agent and MCP
   server) does not depend on a build system. Gradle or Ant support can be added the same way.
 - `swing2mcp:setup` installs the MCP server under `~/.swing2mcp/bin` and adds it to the user settings
-  of the AI tools the developer picks (Claude Code, Cursor, Codex, OpenCode), keeping existing settings.
+  of the coding agents the developer picks (Claude Code, Cursor, Codex, OpenCode), keeping existing settings.
   It lists its changes and asks first, and writes nothing into the project; `swing2mcp:uninstall`
   removes everything again.
 - `swing2mcp:run` compiles, starts the application in its own process with the project's classpath and the
@@ -136,13 +136,13 @@ Attach API. It has nothing to do with an AI agent.
   requires that move to arrive in the application, otherwise nothing is pressed. Java can report a
   window as focused while the operating system keeps another program in front.
 
-### Tests without an AI tool
+### Tests without a coding agent
 
 - The agent's HTTP interface is the core; MCP is one front end to it and the test library is another. A
   test talks to the agent directly, so a build server needs neither an MCP server nor a model.
 - A ref lives for one run of the application, so tests name components by locator: role and name as the
   snapshot shows them, the Java field, or what the component is inside. The agent resolves locators with
-  the snapshot's own code, so a test and an AI tool can never disagree about what a component is called.
+  the snapshot's own code, so a test and a coding agent can never disagree about what a component is called.
 - A locator must match exactly one component. Nothing matching is waited for; several matching is an
   error at once that lists them.
 - The test API has one method per kind of component and returns a type that only offers what that kind
@@ -160,7 +160,7 @@ Attach API. It has nothing to do with an AI agent.
 
 ### Hot reload
 
-- `hot_reload` does not compile. The AI tool or the IDE compiles; the agent applies the compiled classes.
+- `hot_reload` does not compile. The coding agent or the IDE compiles; the swing2mcp agent applies the compiled classes.
   This keeps it independent of the build system.
 - Changes are detected per method (a digest of the bytecode that ignores the constant pool and line
   numbers). Only classes whose code really changed are reloaded, even when a build rewrote every file.
@@ -202,4 +202,4 @@ Attach API. It has nothing to do with an AI agent.
 - Drawing the ref labels on screenshots.
 - Connecting over HTTP instead of stdio. It is the shortest setup, but needs a process that is always
   running and a fixed port.
-- Recording the steps of a session and replaying them without an AI tool, as a repeatable test.
+- Recording the steps of a session and replaying them without a coding agent, as a repeatable test.

@@ -12,7 +12,7 @@ mvn swing2mcp:setup
 mvn swing2mcp:run
 ```
 
-Then tell your AI tool, for example:
+Then tell your coding agent, for example:
 
 > Log in with admin/admin, add a customer named Ali Veli from İzmir and check that it shows up in the table.
 

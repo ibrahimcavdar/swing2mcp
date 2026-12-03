@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "swing2mcp",
   "version": "0.0.0",
-  "description": "Lets AI coding tools see and use legacy Java Swing applications through MCP. Java 8+.",
+  "description": "Your AI coding agent runs your Swing app and checks its own work. No changes to your code. Java 8+.",
   "author": {
     "name": "Halil İbrahim Çavdar",
     "url": "https://github.com/ibrahimcavdar"

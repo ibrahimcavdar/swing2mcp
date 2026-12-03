@@ -17,4 +17,4 @@ body:
     id: context
     attributes:
       label: Context
-      description: Java version, look and feel or UI framework, Spring, build system, AI tool, if they matter here.
+      description: Java version, look and feel or UI framework, Spring, build system, coding agent, if they matter here.
