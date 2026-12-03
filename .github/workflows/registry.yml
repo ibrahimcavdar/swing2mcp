@@ -1,0 +1,81 @@
+# Publishes a release to the official MCP Registry as io.github.ibrahimcavdar/swing2mcp. The registry
+# keeps no files: its entry (server.json) points to the MCPB bundle attached to the GitHub release and
+# carries the SHA-256 of that file.
+#
+# This is run by hand, on purpose, and never by a tag: a version in the registry can never be changed
+# or removed, and rehearsal tags must not get there. Run it for a tag once its release is as it should
+# be. With dry_run (the default) the entry is made, printed and validated; nothing is sent to the registry.
+#
+# A release from before there were bundles gets its bundle here, packed from its swing2mcp-<version>.jar;
+# this happens in a dry run too. A bundle that is there is never replaced: its hash must not change.
+#
+# mcp-publisher is pinned by version and checked against its SHA-256; change the two together.
+name: MCP Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release to publish, e.g. v0.1.0"
+        required: true
+        type: string
+      dry_run:
+        description: "Only validate: send nothing to the registry"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write # to add the bundle to an older release that has none
+  id-token: write # the registry takes GitHub's OIDC token as the proof of who publishes
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.1
+  # SHA-256 of mcp-publisher_linux_amd64.tar.gz of that version. Until it is filled in, the check fails.
+  MCP_PUBLISHER_SHA256: TODO_SHA256_OF_THE_PINNED_DOWNLOAD
+
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version of the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::not a release tag: $TAG"
+            exit 1
+          fi
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - name: Download the files of the release
+        run: gh release download "$TAG" --dir release
+      - name: Add the bundle to a release that has none
+        run: |
+          if [ -f "release/swing2mcp-$VERSION.mcpb" ]; then
+            echo "The release has its bundle; it is kept as it is."
+          else
+            python3 mcpb/pack.py "$VERSION" "release/swing2mcp-$VERSION.jar" "$RUNNER_TEMP/packed"
+            gh release upload "$TAG" "$RUNNER_TEMP/packed/swing2mcp-$VERSION.mcpb"
+          fi
+      # The hash is taken from the file as the release serves it, which is what the registry will download.
+      - name: server.json for the bundle of the release
+        run: |
+          gh release download "$TAG" --pattern "swing2mcp-$VERSION.mcpb" --dir registry
+          python3 mcpb/pack.py --server-json "$VERSION" "registry/swing2mcp-$VERSION.mcpb" registry
+          cat registry/server.json
+      - name: Install mcp-publisher
+        working-directory: registry
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  mcp-publisher.tar.gz" | sha256sum --check
+          tar -xzf mcp-publisher.tar.gz mcp-publisher
+      - name: Validate server.json
+        working-directory: registry
+        run: ./mcp-publisher validate
+      - name: Publish to the registry
+        if: ${{ !inputs.dry_run }}
+        working-directory: registry
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

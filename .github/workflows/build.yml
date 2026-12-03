@@ -36,6 +36,10 @@ jobs:
       # this commit, so a document the site cannot show is noticed now and not on the day of a release.
       - name: Build the web site with the documents of this commit
         run: python3 site/build.py "$RUNNER_TEMP/site"
+      # A release packs the server jar as an MCPB bundle for the MCP Registry; this packs the jar of this
+      # commit the same way, so a broken packer or manifest is noticed now and not on the day of a release.
+      - name: Pack the MCPB bundle with the jar of this commit
+        run: python3 mcpb/pack.py 0.0.0 mcp/target/swing2mcp.jar "$RUNNER_TEMP/mcpb"
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

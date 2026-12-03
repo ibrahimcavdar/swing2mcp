@@ -48,6 +48,8 @@ jobs:
           esac
           xvfb-run -a mvn -B -ntp -Prelease -Drevision="$VERSION" deploy
           cp mcp/target/swing2mcp.jar "swing2mcp-$VERSION.jar"
+          # the same jar as an MCPB bundle, which is what the MCP Registry takes (registry.yml)
+          python3 mcpb/pack.py "$VERSION" "swing2mcp-$VERSION.jar" "$RUNNER_TEMP/mcpb"
       - name: GitHub release
         if: startsWith(github.ref_name, 'v')
         env:
@@ -56,4 +58,4 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           PRE=""
           case "$VERSION" in 0.*|*-*) PRE="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" "swing2mcp-$VERSION.jar" --generate-notes $PRE
+          gh release create "$GITHUB_REF_NAME" "swing2mcp-$VERSION.jar" "$RUNNER_TEMP/mcpb/swing2mcp-$VERSION.mcpb" --generate-notes $PRE

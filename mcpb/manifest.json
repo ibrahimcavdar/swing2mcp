@@ -1,0 +1,30 @@
+{
+  "manifest_version": "0.3",
+  "name": "swing2mcp",
+  "version": "0.0.0",
+  "description": "Lets AI coding tools see and use legacy Java Swing applications through MCP. Java 8+.",
+  "author": {
+    "name": "Halil İbrahim Çavdar",
+    "url": "https://github.com/ibrahimcavdar"
+  },
+  "homepage": "https://ibrahimcavdar.github.io/swing2mcp/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ibrahimcavdar/swing2mcp"
+  },
+  "documentation": "https://github.com/ibrahimcavdar/swing2mcp#readme",
+  "support": "https://github.com/ibrahimcavdar/swing2mcp/issues",
+  "license": "Apache-2.0",
+  "keywords": ["java", "swing", "desktop", "ui-automation", "testing", "legacy", "mcp"],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/swing2mcp.jar",
+    "mcp_config": {
+      "command": "java",
+      "args": ["-jar", "${__dirname}/server/swing2mcp.jar"]
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"]
+  }
+}
