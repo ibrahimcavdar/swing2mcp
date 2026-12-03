@@ -6,8 +6,9 @@
 # or removed, and rehearsal tags must not get there. Run it for a tag once its release is as it should
 # be. With dry_run (the default) the entry is made, printed and validated; nothing is sent to the registry.
 #
-# A release from before there were bundles gets its bundle here, packed from its swing2mcp-<version>.jar;
-# this happens in a dry run too. A bundle that is there is never replaced: its hash must not change.
+# A release from before there were bundles gets its bundle here, packed from its swing2mcp-<version>.jar
+# and added to the release. A dry run packs it too, to show the entry, but does not add it: a dry run
+# changes nothing anywhere. A bundle that is there is never replaced: its hash must not change.
 #
 # mcp-publisher is pinned by version and checked against its SHA-256; change the two together.
 name: MCP Registry
@@ -39,6 +40,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
+      DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - uses: actions/checkout@v7
       - name: Version of the tag
@@ -50,18 +52,27 @@ jobs:
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - name: Download the files of the release
         run: gh release download "$TAG" --dir release
-      - name: Add the bundle to a release that has none
+      - name: The bundle of a release that has none
         run: |
+          mkdir -p registry
           if [ -f "release/swing2mcp-$VERSION.mcpb" ]; then
             echo "The release has its bundle; it is kept as it is."
           else
             python3 mcpb/pack.py "$VERSION" "release/swing2mcp-$VERSION.jar" "$RUNNER_TEMP/packed"
-            gh release upload "$TAG" "$RUNNER_TEMP/packed/swing2mcp-$VERSION.mcpb"
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Dry run: the bundle is packed here and not added to the release."
+              cp "$RUNNER_TEMP/packed/swing2mcp-$VERSION.mcpb" registry/
+            else
+              gh release upload "$TAG" "$RUNNER_TEMP/packed/swing2mcp-$VERSION.mcpb"
+            fi
           fi
-      # The hash is taken from the file as the release serves it, which is what the registry will download.
+      # The hash is taken from the file as the release serves it, which is what a client will download.
+      # (In a dry run for a release without a bundle: from the one packed above, which is the same bytes.)
       - name: server.json for the bundle of the release
         run: |
-          gh release download "$TAG" --pattern "swing2mcp-$VERSION.mcpb" --dir registry
+          if [ ! -f "registry/swing2mcp-$VERSION.mcpb" ]; then
+            gh release download "$TAG" --pattern "swing2mcp-$VERSION.mcpb" --dir registry
+          fi
           python3 mcpb/pack.py --server-json "$VERSION" "registry/swing2mcp-$VERSION.mcpb" registry
           cat registry/server.json
       - name: Install mcp-publisher
