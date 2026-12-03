@@ -32,6 +32,10 @@ jobs:
         run: xvfb-run -a mvn -B -ntp -pl e2e-tests verify -Dswing2mcp.testJava="$JAVA_HOME_8_X64/bin/java"
       - name: Test with the server and the application on Java 25
         run: xvfb-run -a mvn -B -ntp -pl e2e-tests verify -Dswing2mcp.testJava="$JAVA_HOME_25_X64/bin/java"
+      # The site is published with the documents of the latest release; this builds it with the ones of
+      # this commit, so a document the site cannot show is noticed now and not on the day of a release.
+      - name: Build the web site with the documents of this commit
+        run: python3 site/build.py "$RUNNER_TEMP/site"
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

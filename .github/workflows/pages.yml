@@ -1,6 +1,9 @@
 name: Pages
 
-# Publishes the site/ folder to GitHub Pages.
+# Publishes the web site to GitHub Pages: site/index.html, and the documents under docs/ as pages in the
+# same look (site/build.py). The documents are taken from the tag of the latest release, not from main:
+# the site describes what a user can install. So after a release the site changes with the next push
+# to site/ (the version numbers in index.html change then anyway), or by running this workflow by hand.
 on:
   push:
     branches: [main]
@@ -24,9 +27,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags, for the documents of the latest release
+      - name: Build the site
+        run: python3 site/build.py _site "$(git describe --tags --abbrev=0 --match 'v*')"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: site
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
