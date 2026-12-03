@@ -76,7 +76,7 @@ with Java (8 or newer):
   "mcpServers": {
     "swing": {
       "command": "/path/to/java",
-      "args": ["-jar", "/home/you/.swing2mcp/bin/swing2mcp-0.1.0.jar"]
+      "args": ["-jar", "/home/you/.swing2mcp/bin/swing2mcp-0.2.0.jar"]
     }
   }
 }
@@ -91,7 +91,7 @@ Both paths must be absolute. To get the jar without changing any tool's settings
 For all your projects:
 
 ```bash
-claude mcp add --scope user swing -- /path/to/java -jar /home/you/.swing2mcp/bin/swing2mcp-0.1.0.jar
+claude mcp add --scope user swing -- /path/to/java -jar /home/you/.swing2mcp/bin/swing2mcp-0.2.0.jar
 ```
 
 For one project only, put the entry above into `.mcp.json` in the project folder.
@@ -113,7 +113,7 @@ Add to `~/.codex/config.toml`:
 ```toml
 [mcp_servers.swing]
 command = "/path/to/java"
-args = ["-jar", "/home/you/.swing2mcp/bin/swing2mcp-0.1.0.jar"]
+args = ["-jar", "/home/you/.swing2mcp/bin/swing2mcp-0.2.0.jar"]
 ```
 
 </details>
@@ -128,7 +128,7 @@ Add to `~/.config/opencode/opencode.json` (all projects) or `opencode.json` in t
   "mcp": {
     "swing": {
       "type": "local",
-      "command": ["/path/to/java", "-jar", "/home/you/.swing2mcp/bin/swing2mcp-0.1.0.jar"],
+      "command": ["/path/to/java", "-jar", "/home/you/.swing2mcp/bin/swing2mcp-0.2.0.jar"],
       "enabled": true
     }
   }
@@ -141,7 +141,7 @@ Add to `~/.config/opencode/opencode.json` (all projects) or `opencode.json` in t
 <summary>Other MCP clients and local models</summary>
 
 Any client that can start a local (stdio) MCP server works: give it the command
-`/path/to/java -jar /home/you/.swing2mcp/bin/swing2mcp-0.1.0.jar`. The server needs no API
+`/path/to/java -jar /home/you/.swing2mcp/bin/swing2mcp-0.2.0.jar`. The server needs no API
 key and connects to nothing outside your machine.
 
 </details>

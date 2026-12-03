@@ -6,6 +6,8 @@ between releases.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-03
+
 ### Added
 
 - Tool annotations: the tools that only read (`snapshot`, `screenshot`, `read_items`, `list_apps`,

@@ -44,7 +44,7 @@ nothing else with it:
 <dependency>
   <groupId>io.github.ibrahimcavdar</groupId>
   <artifactId>swing2mcp-test</artifactId>
-  <version><!-- the swing2mcp version --></version>
+  <version>0.2.0</version>
   <scope>test</scope>
 </dependency>
 ```

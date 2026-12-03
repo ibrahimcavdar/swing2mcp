@@ -44,7 +44,7 @@ machine.
     <plugin>
       <groupId>io.github.ibrahimcavdar</groupId>
       <artifactId>swing2mcp-maven-plugin</artifactId>
-      <version>0.1.0</version>
+      <version>0.2.0</version>
     </plugin>
   </plugins>
 </build>
@@ -99,6 +99,9 @@ as it is on the [demo application](demo-app/README.md).
   [More](docs/usage.md#seeing-code-changes-without-a-restart-hot-reload)
 - **Spring.** In Spring applications the AI tool can list the screens and open one directly, with no
   extra setting. [More](docs/usage.md#spring-applications)
+- **Tests without an AI tool (experimental).** The steps the AI tool did in your application can be
+  written down as a plain Java test that runs on a build server, with no AI and no MCP.
+  [More](docs/testing.md)
 - **Options and other setups.** [`swing2mcp:run` options](docs/usage.md#swing2mcprun-options),
   [connecting an AI tool by hand](docs/usage.md#connecting-an-ai-tool-by-hand).
 
