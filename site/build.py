@@ -23,6 +23,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 GITHUB = 'https://github.com/ibrahimcavdar/swing2mcp'
+# where the site is served: for the sitemap and for the address each page names as its own
+SITE = 'https://ibrahimcavdar.github.io/swing2mcp/'
 
 # file under docs/, page on the site, name in the bar, description for search engines
 PAGES = [
@@ -288,6 +290,7 @@ def page(index_html, markdown, source, target, description, pages):
     head = re.sub(r'<title>[^<]*</title>', '<title>%s - swing2mcp</title>' % html.escape(title), head)
     head = re.sub(r'<meta name="description" content="[^"]*">',
                   '<meta name="description" content="%s">' % html.escape(description), head)
+    head = canonical(head, target)
     legal = re.search(r'<p class="legal">.*?</p>', index_html, re.S).group(0)
     subbar = ' | '.join('<a href="#%s">%s</a>' % (anchor, html.escape(text)) for anchor, text in sections)
     return '''%s%s</style>
@@ -313,6 +316,20 @@ def page(index_html, markdown, source, target, description, pages):
 </html>
 ''' % (head, DOC_CSS, bar(index_html, target, pages), subbar, '\n'.join(body), GITHUB, source, source,
        bar(index_html, target, pages).replace('aria-label="Pages"', 'aria-label="Pages, repeated"'), legal)
+
+
+def canonical(head, page):
+    """Names the page's own address, so a search engine files copies and odd spellings under it."""
+    if '<link rel="canonical"' in head:
+        raise Unsupported('index.html: the canonical link is written by the build')
+    return head.replace('<title>', '<link rel="canonical" href="%s%s">\n<title>' % (SITE, page), 1)
+
+
+def sitemap(pages):
+    urls = [SITE] + [SITE + page for _, page, _, _ in pages]
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n%s</urlset>\n'
+            % ''.join('  <url><loc>%s</loc></url>\n' % url for url in urls))
 
 
 def first_page(index_html, pages):
@@ -345,7 +362,9 @@ def main():
             f.write(page(index_html, markdown, source, target, description, pages))
         print('built', target, 'from', ref or 'the work tree')
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write(first_page(index_html, pages))
+        f.write(canonical(first_page(index_html, pages), ''))
+    with open(os.path.join(out, 'sitemap.xml'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(sitemap(pages))
 
 
 if __name__ == '__main__':

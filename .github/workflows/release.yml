@@ -1,5 +1,5 @@
 # A release is a tag: `git tag v0.1.0 && git push origin v0.1.0`. The version comes from the tag
-# (-Drevision); no commit changes a version. 0.x releases are marked as pre-releases.
+# (-Drevision); no commit changes a version. A version with a suffix (0.3.0-rc1) is marked as a pre-release.
 #
 # The build is signed and uploaded to Maven Central, where it is validated and then WAITS: nothing is
 # public until someone presses "Publish" at https://central.sonatype.com/publishing/deployments
@@ -57,5 +57,7 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           PRE=""
-          case "$VERSION" in 0.*|*-*) PRE="--prerelease" ;; esac
+          # Not 0.x as such: GitHub has no "latest release" while every release is a pre-release, and
+          # whatever follows the latest release then sees none.
+          case "$VERSION" in *-*) PRE="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" "swing2mcp-$VERSION.jar" "$RUNNER_TEMP/mcpb/swing2mcp-$VERSION.mcpb" --generate-notes $PRE
