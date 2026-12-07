@@ -105,6 +105,12 @@ as it is on the [demo application](demo-app/README.md).
 - **Tests without a coding agent (experimental).** The steps the coding agent did in your application can be
   written down as a plain Java test that runs on a build server, with no AI and no MCP.
   [More](docs/testing.md)
+- **Without Maven.** swing2mcp is on the
+  [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=swing2mcp), and every
+  [release](https://github.com/ibrahimcavdar/swing2mcp/releases) has the server as a jar and as an MCPB
+  bundle (`swing2mcp-<version>.mcpb`). Connected that way, the coding agent starts your application
+  itself with `launch_app` (for example `java -jar app.jar`) or attaches to one that is already open with
+  `connect_app`. `java` has to be on the PATH.
 - **Options and other setups.** [`swing2mcp:run` options](docs/usage.md#swing2mcprun-options),
   [connecting a coding agent by hand](docs/usage.md#connecting-a-coding-agent-by-hand).
 
