@@ -17,6 +17,7 @@ document cannot end up half-rendered on the site without anyone noticing.
 import html
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -25,6 +26,8 @@ ROOT = os.path.dirname(HERE)
 GITHUB = 'https://github.com/ibrahimcavdar/swing2mcp'
 # where the site is served: for the sitemap and for the address each page names as its own
 SITE = 'https://ibrahimcavdar.github.io/swing2mcp/'
+# the site's icon as files: search engines and link previews do not take an icon written into the page
+ICONS = ['favicon.svg', 'favicon.png']
 
 # file under docs/, page on the site, name in the bar, description for search engines
 PAGES = [
@@ -365,6 +368,8 @@ def main():
         f.write(canonical(first_page(index_html, pages), ''))
     with open(os.path.join(out, 'sitemap.xml'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(sitemap(pages))
+    for icon in ICONS:  # the pages name them in their head
+        shutil.copyfile(os.path.join(HERE, icon), os.path.join(out, icon))
 
 
 if __name__ == '__main__':

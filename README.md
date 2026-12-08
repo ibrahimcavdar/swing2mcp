@@ -1,5 +1,10 @@
 # swing2mcp
 
+[![Website](https://img.shields.io/badge/website-swing2mcp-4d7a97)](https://ibrahimcavdar.github.io/swing2mcp/)
+[![Docs](https://img.shields.io/badge/docs-usage%20%26%20tests-4d7a97)](https://ibrahimcavdar.github.io/swing2mcp/usage.html)
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.ibrahimcavdar/swing2mcp-maven-plugin?label=maven%20central&color=f8981d)](https://central.sonatype.com/artifact/io.github.ibrahimcavdar/swing2mcp-maven-plugin)
+[![X](https://img.shields.io/badge/@ibrahimcavdar__-000000?logo=x&logoColor=white)](https://x.com/ibrahimcavdar_)
+
 [![ibrahimcavdar/swing2mcp MCP server](https://glama.ai/mcp/servers/ibrahimcavdar/swing2mcp/badges/score.svg)](https://glama.ai/mcp/servers/ibrahimcavdar/swing2mcp)
 
 With swing2mcp your AI coding agent **runs your Java Swing application and checks its own work**. Your
@@ -183,6 +188,11 @@ why it is built this way in [docs/design.md](docs/design.md).
 The rules of the code base, testing and releases are in [CONTRIBUTING.md](CONTRIBUTING.md); changes
 between versions are in [CHANGELOG.md](CHANGELOG.md). Security model and how to report a vulnerability:
 [SECURITY.md](SECURITY.md).
+
+## Contact
+
+For bugs and questions, open an [issue](https://github.com/ibrahimcavdar/swing2mcp/issues). You can also
+reach me on X: [@ibrahimcavdar_](https://x.com/ibrahimcavdar_).
 
 ## License
 
