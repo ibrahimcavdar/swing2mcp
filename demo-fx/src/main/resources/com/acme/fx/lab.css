@@ -1,0 +1,5 @@
+/* Styles of the lab's Nodes tab. */
+.lab-note {
+    -fx-text-fill: #555555;
+    -fx-padding: 4;
+}

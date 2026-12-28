@@ -47,6 +47,7 @@
     <module>agent</module>
     <module>demo-app</module>
     <module>demo-spring</module>
+    <module>demo-fx</module>
     <module>test-library</module>
     <module>mcp</module>
     <module>maven-plugin</module>
