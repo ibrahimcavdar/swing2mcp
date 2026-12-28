@@ -267,14 +267,18 @@ final class SpringSupport {
                 hooks = new IdentityHashMap<Object, Object>((Map<?, ?>) hooksField.get(null));
             }
             for (Object hook : hooks.keySet()) {
-                // Spring 3-5: anonymous Thread subclass (this$0); Spring 6: lambda Runnable passed to Thread.
-                Object context = contextInFields(hook);
-                if (context == null) {
-                    context = contextInFields(runnableOf((Thread) hook));
-                }
-                if (context != null) {
-                    foundVia = "the JVM shutdown hook " + Text.quote(((Thread) hook).getName());
-                    return context;
+                try {
+                    // Spring 3-5: anonymous Thread subclass (this$0); Spring 6: lambda Runnable passed to Thread.
+                    Object context = contextInFields(hook);
+                    if (context == null) {
+                        context = contextInFields(runnableOf((Thread) hook));
+                    }
+                    if (context != null) {
+                        foundVia = "the JVM shutdown hook " + Text.quote(((Thread) hook).getName());
+                        return context;
+                    }
+                } catch (Throwable ignored) {
+                    // e.g. a JDK hook whose fields are closed (Java 9+): look at the other hooks
                 }
             }
         } catch (Throwable ignored) {
