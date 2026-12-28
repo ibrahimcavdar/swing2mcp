@@ -1,4 +1,4 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
 import java.awt.Component;
 import java.awt.Container;

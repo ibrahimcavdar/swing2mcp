@@ -1,8 +1,5 @@
 package io.github.ibrahimcavdar.swing2mcp.agent;
 
-import java.awt.Component;
-import java.awt.Container;
-import java.awt.Window;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -16,10 +13,8 @@ import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,7 +34,7 @@ import java.util.zip.CRC32;
  * <ul>
  *   <li>only handler/painting/logic methods changed: nothing is rebuilt, the UI keeps its state;</li>
  *   <li>a screen's construction code changed (constructor, init method, or what they call):
- *       the screens of that class are rebuilt (see {@link Rebuilder}).</li>
+ *       the screens of that class are rebuilt by the toolkit they belong to.</li>
  * </ul>
  * Structural changes (new or removed methods/fields, other super type) are refused on a standard
  * JVM before anything is applied, with an explanation; enhanced JVMs (JetBrains Runtime with
@@ -78,14 +73,16 @@ final class HotReload {
 
     private final Instrumentation inst;
     private final RefRegistry refs;
-    private final long jvmStart = ManagementFactory.getRuntimeMXBean().getStartTime();
+    private final Toolkits toolkits;
+    private final long jvmStart = Jvm.startTime();
     private final Map<String, Baseline> baseline = new HashMap<String, Baseline>();
     private final Set<File> scannedDirs = new HashSet<File>();
     private final Thread initialScan;
 
-    HotReload(Instrumentation inst, RefRegistry refs) {
+    HotReload(Instrumentation inst, RefRegistry refs, Toolkits toolkits) {
         this.inst = inst;
         this.refs = refs;
+        this.toolkits = toolkits;
         // Record the baseline in the background so that application startup is not delayed.
         initialScan = new Thread(new Runnable() {
             public void run() {
@@ -111,7 +108,7 @@ final class HotReload {
 
     // ------------------------------------------------------------------ reload
 
-    Actions.Result reload(Map<String, String> params) throws Exception {
+    Result reload(Map<String, String> params) throws Exception {
         if (inst == null || !inst.isRedefineClassesSupported()) {
             throw new IllegalArgumentException("This JVM does not allow redefining classes for the agent.");
         }
@@ -120,7 +117,7 @@ final class HotReload {
         if (!mode.equals("auto") && !mode.equals("none") && !mode.equals("all")) {
             throw new IllegalArgumentException("rebuild must be auto, none or all");
         }
-        List<Component> explicit = resolveRefs(params.get("refs"));
+        List<Object> explicit = resolveRefs(params.get("refs"));
 
         List<File> dirs = classDirectories();
         if (!Text.isBlank(params.get("classesDir"))) {
@@ -189,7 +186,7 @@ final class HotReload {
                 originals.close();
             }
             if (changes.isEmpty()) {
-                return new Actions.Result("No changed classes to reload in " + dirs
+                return new Result("No changed classes to reload in " + dirs
                         + (notLoaded > 0 ? " (" + notLoaded + " changed classes are not loaded yet; they will be used as is)" : "")
                         + ". Did the compilation finish?", true);
             }
@@ -216,7 +213,7 @@ final class HotReload {
                 sb.append("Nothing was changed in the running application. Options: restart it (mvn swing2mcp:run), ")
                         .append("rewrite the change to stay inside existing methods, or run the application on JetBrains ")
                         .append("Runtime with -XX:+AllowEnhancedClassRedefinition.");
-                return new Actions.Result(sb.toString(), true);
+                return new Result(sb.toString(), true);
             }
 
             ClassDefinition[] definitions = new ClassDefinition[changes.size()];
@@ -226,7 +223,7 @@ final class HotReload {
             try {
                 inst.redefineClasses(definitions);
             } catch (Throwable t) {
-                return new Actions.Result("Not reloaded: the JVM rejected the new classes (" + t
+                return new Result("Not reloaded: the JVM rejected the new classes (" + t
                         + "). Nothing was changed; restart the application to apply this change.", true);
             }
             for (Change change : changes) {
@@ -235,7 +232,6 @@ final class HotReload {
         }
 
         final Set<Class<?>> rebuildTypes = rebuildTypes(changes, mode);
-        final List<Component> explicitTargets = explicit;
         final List<String> rebuilt = new ArrayList<String>();
         StringBuilder sb = new StringBuilder("Reloaded ").append(changes.size()).append(changes.size() == 1 ? " class" : " classes")
                 .append(" into the running application:\n");
@@ -249,14 +245,33 @@ final class HotReload {
             sb.append("  (").append(notLoaded).append(" other changed classes are not loaded yet; they need no reload)\n");
         }
         String description = sb.toString().trim();
-        Actions.Result result = Actions.perform(description, new Runnable() {
-            public void run() {
-                rebuilt.addAll(rebuildOnEdt(rebuildTypes, explicitTargets));
-                for (Window window : Window.getWindows()) {
-                    window.repaint();
+        // Every toolkit rebuilds what is its own (and repaints), one after the other.
+        StringBuilder notes = new StringBuilder();
+        boolean settled = true;
+        List<Toolkit> present = toolkits.active();
+        for (Toolkit toolkit : present) {
+            Set<Class<?>> types = new LinkedHashSet<Class<?>>();
+            for (Class<?> type : rebuildTypes) {
+                if (present.size() == 1 || toolkit.isElementClass(type)) {
+                    types.add(type);
                 }
             }
-        });
+            List<Object> targets = new ArrayList<Object>();
+            for (Object target : explicit) {
+                if (present.size() == 1 || toolkit.owns(target)) {
+                    targets.add(target);
+                }
+            }
+            try {
+                Result done = toolkit.rebuild(description, types, targets, rebuilt);
+                settled &= done.settled;
+                notes.append(done.message.substring(description.length()));
+            } catch (Exception e) {
+                notRebuilt(present, toolkit, e, notes);
+            } catch (LinkageError e) {
+                notRebuilt(present, toolkit, e, notes);
+            }
+        }
         StringBuilder message = new StringBuilder(description);
         if (rebuilt.isEmpty()) {
             message.append("\nNo screen needed rebuilding: open screens kept their state (typed text, selections). ")
@@ -268,8 +283,22 @@ final class HotReload {
             }
         }
         // perform() may have added notes, e.g. that the UI thread is still busy
-        message.append(result.message.substring(description.length()));
-        return new Actions.Result(message.toString(), result.settled);
+        message.append(notes);
+        return new Result(message.toString(), settled);
+    }
+
+    /** The classes are in already: with other toolkits to serve, one that cannot rebuild is only noted. */
+    private void notRebuilt(List<Toolkit> present, Toolkit toolkit, Throwable error, StringBuilder notes)
+            throws Exception {
+        if (present.size() == 1) {
+            if (error instanceof Exception) {
+                throw (Exception) error;
+            }
+            throw (Error) error;
+        }
+        toolkits.failed(toolkit, error);
+        notes.append("\nThe classes are reloaded, but some screens could not be rebuilt: ")
+                .append(Text.oneLine(error.toString()));
     }
 
     // ------------------------------------------------------------------ deciding what to rebuild
@@ -285,7 +314,7 @@ final class HotReload {
             byName.put(change.loaded.getName(), change);
         }
         for (Change change : changes) {
-            if (!Component.class.isAssignableFrom(change.loaded)) {
+            if (toolkits.forClass(change.loaded) == null) {
                 continue;
             }
             if (mode.equals("all") || constructionChanged(change, byName)) {
@@ -300,7 +329,7 @@ final class HotReload {
      * method, methods they call (transitively, within the class), and constructors of the classes
      * they instantiate (e.g. anonymous listeners created in initComponents).
      */
-    private static boolean constructionChanged(Change change, Map<String, Change> byName) {
+    private boolean constructionChanged(Change change, Map<String, Change> byName) {
         if (change.before == null) {
             return true;
         }
@@ -310,7 +339,7 @@ final class HotReload {
                 roots.add(method);
             }
         }
-        Method init = Rebuilder.findInitMethod(change.loaded);
+        Method init = toolkits.initMethod(change.loaded);
         if (init != null && init.getDeclaringClass() == change.loaded) {
             roots.add(init.getName() + "()V");
         }
@@ -342,71 +371,6 @@ final class HotReload {
                         return true;
                     }
                 }
-            }
-        }
-        return false;
-    }
-
-    /** Runs on the EDT. */
-    private List<String> rebuildOnEdt(Set<Class<?>> types, List<Component> explicit) {
-        List<Component> targets = new ArrayList<Component>(explicit);
-        if (!types.isEmpty()) {
-            for (Window window : Window.getWindows()) {
-                if (window.isDisplayable()) {
-                    collectInstances(window, types, targets);
-                }
-            }
-        }
-        // Outer components first. A successfully rebuilt container rebuilds its children too, so
-        // those are skipped; children of a container that could not be rebuilt are still tried.
-        Collections.sort(targets, new java.util.Comparator<Component>() {
-            public int compare(Component a, Component b) {
-                return depth(a) - depth(b);
-            }
-        });
-        Set<Component> done = Collections.newSetFromMap(new IdentityHashMap<Component, Boolean>());
-        Set<Component> rebuilt = Collections.newSetFromMap(new IdentityHashMap<Component, Boolean>());
-        List<String> lines = new ArrayList<String>();
-        for (Component target : targets) {
-            if (!done.add(target) || hasAncestorIn(target, rebuilt)) {
-                continue;
-            }
-            String outcome = Rebuilder.rebuild(target);
-            if (Rebuilder.succeeded(outcome)) {
-                rebuilt.add(target);
-            }
-            String name = target.getClass().getName();
-            lines.add(name.substring(name.lastIndexOf('.') + 1) + " [ref=" + refs.refFor(target) + "]: " + outcome);
-        }
-        return lines;
-    }
-
-    private static int depth(Component component) {
-        int depth = 0;
-        for (Container parent = component.getParent(); parent != null; parent = parent.getParent()) {
-            depth++;
-        }
-        return depth;
-    }
-
-    private static void collectInstances(Component component, Set<Class<?>> types, List<Component> into) {
-        for (Class<?> type = component.getClass(); type != null && !Naming.isJdkClass(type); type = type.getSuperclass()) {
-            if (types.contains(type)) {
-                into.add(component);
-                break;
-            }
-        }
-        if (component instanceof Container) {
-            for (Component child : ((Container) component).getComponents()) {
-                collectInstances(child, types, into);
-            }
-        }
-    }
-
-    private static boolean hasAncestorIn(Component component, Set<Component> set) {
-        for (Container parent = component.getParent(); parent != null; parent = parent.getParent()) {
-            if (set.contains(parent)) {
-                return true;
             }
         }
         return false;
@@ -701,8 +665,8 @@ final class HotReload {
         return (crc.getValue() << 32) ^ bytes.length;
     }
 
-    private List<Component> resolveRefs(String value) {
-        List<Component> result = new ArrayList<Component>();
+    private List<Object> resolveRefs(String value) {
+        List<Object> result = new ArrayList<Object>();
         if (Text.isBlank(value)) {
             return result;
         }
@@ -710,11 +674,11 @@ final class HotReload {
             if (ref.length() == 0) {
                 continue;
             }
-            Component component = refs.resolve(ref);
-            if (component == null) {
+            Object element = refs.resolve(ref);
+            if (element == null) {
                 throw new IllegalArgumentException("Unknown or disposed ref " + ref + "; take a new snapshot");
             }
-            result.add(component);
+            result.add(element);
         }
         return result;
     }

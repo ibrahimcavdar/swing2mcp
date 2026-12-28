@@ -1,6 +1,5 @@
 package io.github.ibrahimcavdar.swing2mcp.agent;
 
-import java.awt.Component;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -27,7 +26,7 @@ import java.util.regex.Pattern;
  * A locator must match exactly one component. None (yet) is waited for like a component that is not
  * usable yet; several is an error at once, because waiting does not make a locator less ambiguous.
  */
-final class Locators {
+public final class Locators {
 
     /** The first word of every snapshot line that describes a component. */
     static final List<String> ROLES = Arrays.asList(
@@ -44,10 +43,20 @@ final class Locators {
     private static final Pattern REF = Pattern.compile("e\\d+");
     private static final int LISTED = 12;
 
-    private final RefRegistry refs;
+    /** What can be searched: everything on screen, in snapshot order, items of closed menus too. */
+    public interface Source {
+        List<Outline.Entry> entries() throws Exception;
+    }
 
-    Locators(RefRegistry refs) {
+    private final RefRegistry refs;
+    /** The thread a locator is searched on: the source's UI thread. */
+    private final Waiting.UiThread ui;
+    private final Source source;
+
+    public Locators(RefRegistry refs, Waiting.UiThread ui, Source source) {
         this.refs = refs;
+        this.ui = ui;
+        this.source = source;
     }
 
     static boolean isRef(String target) {
@@ -62,7 +71,7 @@ final class Locators {
         Pattern pattern;
         String field;
 
-        boolean matches(SnapshotBuilder.Entry entry) {
+        boolean matches(Outline.Entry entry) {
             if (role != null && !role.equals(roleOf(entry.line))) {
                 return false;
             }
@@ -94,12 +103,12 @@ final class Locators {
     }
 
     /** What a locator found: the component and its part of the snapshot. */
-    static final class Found {
-        final Component component;
-        final String text;
+    public static final class Found {
+        public final Object element;
+        public final String text;
 
-        Found(Component component, String text) {
-            this.component = component;
+        Found(Object element, String text) {
+            this.element = element;
             this.text = text;
         }
     }
@@ -108,42 +117,39 @@ final class Locators {
      * The component a ref or locator stands for. Call from a request thread: a locator that matches
      * nothing yet is waited for, up to timeoutMs.
      */
-    Component resolve(final String target, Map<String, String> p) throws Exception {
+    public Object resolve(final String target, Map<String, String> p) throws Exception {
         if (isRef(target)) {
             return byRef(target);
         }
-        return Actions.whenUsable(p, new StringBuilder(), new Callable<Component>() {
-            public Component call() {
-                return find(target).component;
+        return Waiting.whenUsable(ui, p, new StringBuilder(), new Callable<Object>() {
+            public Object call() throws Exception {
+                return find(target).element;
             }
         });
     }
 
-    /** As {@link #resolve}, but on the EDT and without waiting: nothing matching is a {@link Actions.NotReady}. */
-    Component now(String target) {
-        return isRef(target) ? byRef(target) : find(target).component;
+    /** As {@link #resolve}, but on the UI thread and without waiting: nothing matching is a {@link Waiting.NotReady}. */
+    public Object now(String target) throws Exception {
+        return isRef(target) ? byRef(target) : find(target).element;
     }
 
-    private Component byRef(String ref) {
-        Component c = refs.resolve(ref.trim());
-        if (c == null) {
+    private Object byRef(String ref) {
+        Object element = refs.resolve(ref.trim());
+        if (element == null) {
             throw new IllegalArgumentException("Unknown or disposed ref " + ref.trim() + "; take a new snapshot");
         }
-        return c;
+        return element;
     }
 
-    /** Must run on the EDT. */
-    Found find(String locator) {
+    /** Must run on the source's UI thread. */
+    Found find(String locator) throws Exception {
         List<Step> steps = new ArrayList<Step>();
         int nth = parse(locator, steps);
-        SnapshotBuilder.Options options = new SnapshotBuilder.Options();
-        options.expandMenus = true; // items of closed menus can be clicked, so they can be found
-        SnapshotBuilder snapshot = new SnapshotBuilder(refs, options).collectEntries();
-        snapshot.build(null);
+        List<Outline.Entry> entries = source.entries();
         Step last = steps.get(steps.size() - 1);
-        List<SnapshotBuilder.Entry> matches = new ArrayList<SnapshotBuilder.Entry>();
-        List<SnapshotBuilder.Entry> sameRole = new ArrayList<SnapshotBuilder.Entry>();
-        for (SnapshotBuilder.Entry entry : snapshot.entries()) {
+        List<Outline.Entry> matches = new ArrayList<Outline.Entry>();
+        List<Outline.Entry> sameRole = new ArrayList<Outline.Entry>();
+        for (Outline.Entry entry : entries) {
             if (!inside(entry.parent, steps, steps.size() - 2)) {
                 continue;
             }
@@ -155,7 +161,7 @@ final class Locators {
         }
         String shown = shown(steps);
         if (matches.isEmpty() || nth > matches.size()) {
-            throw new Actions.NotReady(nth > 0 && !matches.isEmpty()
+            throw new Waiting.NotReady(nth > 0 && !matches.isEmpty()
                     ? "only " + matches.size() + " on screen match " + shown + ", not " + nth
                     : "nothing on screen matches " + shown, others(last, sameRole));
         }
@@ -169,16 +175,16 @@ final class Locators {
                     + "\"Title\" > ").append(last).append("), add field=..., or #1..#").append(matches.size())
                     .append(" for one of them in this order.").toString());
         }
-        SnapshotBuilder.Entry entry = matches.get(nth == 0 ? 0 : nth - 1);
-        return new Found(entry.component, snapshot.textOf(entry));
+        Outline.Entry entry = matches.get(nth == 0 ? 0 : nth - 1);
+        return new Found(entry.element, entry.text());
     }
 
     /** Whether the steps up to index i match ancestors of an entry, outermost first. */
-    private static boolean inside(SnapshotBuilder.Entry from, List<Step> steps, int i) {
+    private static boolean inside(Outline.Entry from, List<Step> steps, int i) {
         if (i < 0) {
             return true;
         }
-        for (SnapshotBuilder.Entry ancestor = from; ancestor != null; ancestor = ancestor.parent) {
+        for (Outline.Entry ancestor = from; ancestor != null; ancestor = ancestor.parent) {
             if (steps.get(i).matches(ancestor) && inside(ancestor.parent, steps, i - 1)) {
                 return true;
             }
@@ -187,7 +193,7 @@ final class Locators {
     }
 
     /** For the error when nothing matches: what there is instead. */
-    private static String others(Step last, List<SnapshotBuilder.Entry> sameRole) {
+    private static String others(Step last, List<Outline.Entry> sameRole) {
         if (last.role == null) {
             return "";
         }
@@ -195,7 +201,7 @@ final class Locators {
             return "; there is no other " + last.role + " there either";
         }
         Set<String> names = new LinkedHashSet<String>();
-        for (SnapshotBuilder.Entry entry : sameRole) {
+        for (Outline.Entry entry : sameRole) {
             String name = nameOf(entry.line);
             names.add(name != null ? Text.quote(name) : entry.field != null ? "field=" + entry.field : "(no name)");
         }
@@ -211,9 +217,9 @@ final class Locators {
         return sb.toString();
     }
 
-    private static String where(SnapshotBuilder.Entry entry) {
+    private static String where(Outline.Entry entry) {
         String line = entry.line.length() > 100 ? entry.line.substring(0, 100) + "…" : entry.line;
-        SnapshotBuilder.Entry top = entry;
+        Outline.Entry top = entry;
         while (top.parent != null) {
             top = top.parent;
         }

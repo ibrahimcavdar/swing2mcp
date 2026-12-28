@@ -1,5 +1,10 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.Result;
+import io.github.ibrahimcavdar.swing2mcp.agent.Waiting.Stopped;
+import io.github.ibrahimcavdar.swing2mcp.agent.Args;
+import io.github.ibrahimcavdar.swing2mcp.agent.Locators;
+import io.github.ibrahimcavdar.swing2mcp.agent.Text;
 import javax.swing.JComponent;
 import javax.swing.JInternalFrame;
 import javax.swing.JList;
@@ -55,16 +60,16 @@ import java.util.concurrent.Callable;
  * <li>os: the real mouse through java.awt.Robot (the window comes to the front).</li>
  * </ul>
  */
-final class Drags {
+public final class Drags {
 
     private static final long CHECK_TIMEOUT_MS = 3000;
     private static final int DEFAULT_DURATION_MS = 300;
     private static final boolean JAVA_8 = System.getProperty("java.specification.version", "").startsWith("1.");
 
-    private final RefRegistry refs;
+    private final Locators locators;
 
-    Drags(RefRegistry refs) {
-        this.refs = refs;
+    public Drags(Locators locators) {
+        this.locators = locators;
     }
 
     /** Where a drag starts and ends, and how; computed on the EDT. */
@@ -88,11 +93,11 @@ final class Drags {
         String note = "";
     }
 
-    Actions.Result drag(final Map<String, String> p) throws Exception {
+    public Result drag(final Map<String, String> p) throws Exception {
         final Component source = Actions.header(resolve(p, "ref"), p.get("header"));
         final Component target = Text.isBlank(p.get("toRef")) ? null : Actions.header(resolve(p, "toRef"), p.get("toHeader"));
-        final Integer dx = Actions.optInt(p, "dx");
-        final Integer dy = Actions.optInt(p, "dy");
+        final Integer dx = Args.optInt(p, "dx");
+        final Integer dy = Args.optInt(p, "dy");
         final boolean toPart = !Text.isBlank(p.get("toValue")) || p.get("toRow") != null || p.get("toX") != null;
         if (target == null && dx == null && dy == null && !toPart) {
             throw new IllegalArgumentException("Say where to drag to: toRef (with toValue, toRow or toX/toY), or dx/dy");
@@ -133,7 +138,7 @@ final class Drags {
         if (Text.isBlank(ref)) {
             throw new IllegalArgumentException("Missing parameter: " + key);
         }
-        return new Locators(refs).resolve(ref.trim(), p);
+        return (Component) locators.resolve(ref.trim(), p);
     }
 
     private static String route(Plan plan) {
@@ -148,13 +153,13 @@ final class Drags {
 
     /** On the EDT: the start point (an item, a slider's thumb, a split pane's divider, x/y, or the center). */
     private static Actions.Spot sourceSpot(Component c, Map<String, String> p) {
-        Integer x = Actions.optInt(p, "x");
-        Integer y = Actions.optInt(p, "y");
+        Integer x = Args.optInt(p, "x");
+        Integer y = Args.optInt(p, "y");
         if (x != null && y != null) {
             return new Actions.Spot(new Point(x, y), " " + x + "," + y, -1, -1, null);
         }
-        Integer row = Actions.optInt(p, "row");
-        Integer col = Actions.optInt(p, "col");
+        Integer row = Args.optInt(p, "row");
+        Integer col = Args.optInt(p, "col");
         if (c instanceof JTable && row != null && col == null) {
             col = Actions.selectionColumn((JTable) c, row); // not a check box cell: the press would toggle it
         }
@@ -212,8 +217,8 @@ final class Drags {
         if (dx != null || dy != null) {
             throw new IllegalArgumentException("dx/dy move from the start point; leave out toRef or give toX/toY instead");
         }
-        Integer x = Actions.optInt(p, "toX");
-        Integer y = Actions.optInt(p, "toY");
+        Integer x = Args.optInt(p, "toX");
+        Integer y = Args.optInt(p, "toY");
         if (x != null && y != null) {
             return new Actions.Spot(new Point(x, y), " " + x + "," + y, -1, -1, null);
         }
@@ -239,8 +244,8 @@ final class Drags {
             }
             return new Actions.Spot(at, " divider location " + v, -1, -1, null);
         }
-        Integer row = Actions.optInt(p, "toRow");
-        Integer col = Actions.optInt(p, "toCol");
+        Integer row = Args.optInt(p, "toRow");
+        Integer col = Args.optInt(p, "toCol");
         boolean afterLast = false;
         int count = rowCount(t);
         if (row != null && count >= 0 && row == count && count > 0) {
@@ -502,15 +507,15 @@ final class Drags {
 
     // ---------------------------------------------------------------- mode=mouse
 
-    private static Actions.Result mouse(final Plan plan, Map<String, String> p, String waited) {
+    private static Result mouse(final Plan plan, Map<String, String> p, String waited) {
         final int button = Actions.button(p.get("button"));
         final int downMask = InputEvent.getMaskForButton(button);
         final int modifiers = Keys.modifiers(p.get("modifiers"));
         final boolean popupButton = button == MouseEvent.BUTTON3;
         double distance = plan.start.distance(plan.end);
-        Integer stepsParam = Actions.optInt(p, "steps");
+        Integer stepsParam = Args.optInt(p, "steps");
         final int moves = Math.max(1, Math.min(200, stepsParam != null ? stepsParam : (int) Math.max(4, Math.min(30, distance / 12))));
-        Integer durationParam = Actions.optInt(p, "durationMs");
+        Integer durationParam = Args.optInt(p, "durationMs");
         int duration = Math.max(0, Math.min(10000, durationParam != null ? durationParam : DEFAULT_DURATION_MS));
         final Component d = plan.dispatcher;
         List<Runnable> steps = new ArrayList<Runnable>();
@@ -549,7 +554,7 @@ final class Drags {
         String description = waited + "Dragged " + route(plan) + how + " (" + moves + " mouse moves, "
                 + Math.round(distance) + " px)" + (plan.pressed != null ? "; the press landed on "
                 + Actions.describe(plan.pressed) + ", which is on top there" : "");
-        Actions.Result result = Actions.perform(description, steps, duration / (moves + 2));
+        Result result = Actions.perform(description, steps, duration / (moves + 2));
         String outcome = "";
         if (result.settled && !result.failed) {
             try {
@@ -558,7 +563,7 @@ final class Drags {
                 // only a hint
             }
         }
-        return new Actions.Result(result.message + outcome + plan.note, result.settled, result.failed);
+        return new Result(result.message + outcome + plan.note, result.settled, result.failed);
     }
 
     /** Longest wait for a component that repaints later (e.g. a map rendered in the background). */
@@ -763,7 +768,7 @@ final class Drags {
         boolean exportedEarly;
     }
 
-    private Actions.Result transfer(final Plan plan, Map<String, String> p, String waited) throws Exception {
+    private Result transfer(final Plan plan, Map<String, String> p, String waited) throws Exception {
         final String actionParam = Text.isBlank(p.get("action")) ? null : p.get("action").trim().toLowerCase(Locale.ROOT);
         final int modifiers = Keys.modifiers(p.get("modifiers"));
         final Transfer t = new Transfer();
@@ -779,14 +784,14 @@ final class Drags {
             public void run() {
                 t.sourceActions = t.handler.getSourceActions(t.exporter);
                 if (t.sourceActions == TransferHandler.NONE) {
-                    throw new Actions.Stopped(Actions.describe(t.exporter) + " does not let anything be dragged from it now "
+                    throw new Stopped(Actions.describe(t.exporter) + " does not let anything be dragged from it now "
                             + "(its TransferHandler's getSourceActions returned NONE).");
                 }
                 t.action = dropAction(actionParam, modifiers, t.sourceActions, t.exporter);
                 t.dragged = draggedText(t.exporter);
                 t.data = createTransferable(t);
                 if (t.data == null) {
-                    throw new Actions.Stopped("Nothing was dragged: " + Actions.describe(t.exporter) + " created no data"
+                    throw new Stopped("Nothing was dragged: " + Actions.describe(t.exporter) + " created no data"
                             + " (createTransferable returned null" + (t.dragged == null ? "; is something selected?" : "") + ").");
                 }
             }
@@ -817,7 +822,7 @@ final class Drags {
                     sourceTarget.dragExit(new DropTargetEvent(sourceTarget.getDropTargetContext()));
                 }
                 if (t.dropTarget == null) {
-                    throw new Actions.Stopped("Nothing at " + Actions.describe(plan.target) + plan.to.what
+                    throw new Stopped("Nothing at " + Actions.describe(plan.target) + plan.to.what
                             + " accepts drops (no component there has a drop target).");
                 }
                 Point origin = t.dropComponent.getLocationOnScreen();
@@ -861,7 +866,7 @@ final class Drags {
         });
         final String what = "from " + Actions.describe(plan.source) + plan.from.what + " to " + Actions.describe(plan.target)
                 + plan.to.what;
-        Actions.Result result = Actions.perform(waited + "Dragged " + what, steps);
+        Result result = Actions.perform(waited + "Dragged " + what, steps);
         if (result.failed || !result.settled) {
             return result;
         }
@@ -872,7 +877,7 @@ final class Drags {
         }, CHECK_TIMEOUT_MS);
         String head = waited.length() > 0 ? waited : "";
         boolean dropped = t.drop != null && Boolean.TRUE.equals(t.drop.completed);
-        return new Actions.Result(head + message + t.notes, result.settled, !dropped);
+        return new Result(head + message + t.notes, result.settled, !dropped);
     }
 
     private static boolean selected(Component c, Actions.Spot spot) {
@@ -892,7 +897,7 @@ final class Drags {
             action = requested.equals("move") ? TransferHandler.MOVE : requested.equals("copy") ? TransferHandler.COPY
                     : requested.equals("link") ? TransferHandler.LINK : -1;
             if (action < 0) {
-                throw new Actions.Stopped("action must be move, copy or link");
+                throw new Stopped("action must be move, copy or link");
             }
         } else if ((modifiers & InputEvent.CTRL_DOWN_MASK) != 0 && (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0) {
             action = TransferHandler.LINK;
@@ -906,7 +911,7 @@ final class Drags {
             action = TransferHandler.LINK;
         }
         if ((sourceActions & action) == 0) {
-            throw new Actions.Stopped(Actions.describe(source) + " allows only " + actionNames(sourceActions)
+            throw new Stopped(Actions.describe(source) + " allows only " + actionNames(sourceActions)
                     + ", not " + actionNames(action) + ".");
         }
         return action;

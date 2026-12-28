@@ -1,5 +1,6 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.Text;
 import javax.swing.JComponent;
 import javax.swing.RootPaneContainer;
 import java.awt.Component;

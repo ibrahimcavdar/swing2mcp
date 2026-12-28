@@ -3,7 +3,7 @@ package io.github.ibrahimcavdar.swing2mcp.agent;
 import java.util.regex.Pattern;
 
 /** Small string helpers for producing compact, AI-readable output. */
-final class Text {
+public final class Text {
 
     private static final Pattern TAGS = Pattern.compile("<[^>]*>");
     private static final Pattern BREAKS = Pattern.compile("(?i)<br\\s*/?>|</p>|</div>|</li>");
@@ -11,12 +11,12 @@ final class Text {
     private Text() {
     }
 
-    static boolean isBlank(String s) {
+    public static boolean isBlank(String s) {
         return s == null || s.trim().length() == 0;
     }
 
     /** Strips Swing's {@code <html>} markup down to plain text. */
-    static String plain(String s) {
+    public static String plain(String s) {
         if (s == null) {
             return null;
         }
@@ -29,7 +29,7 @@ final class Text {
     }
 
     /** Label text as a field name: "Full Name: *" becomes "Full Name". */
-    static String labelName(String s) {
+    public static String labelName(String s) {
         s = plain(s);
         if (s == null) {
             return null;
@@ -41,7 +41,12 @@ final class Text {
         return s;
     }
 
-    static String quote(String s, int max) {
+    /** A message, which may be missing or have several lines, as part of one line. */
+    public static String oneLine(String s) {
+        return s == null ? "no message" : s.replace('\r', ' ').replace('\n', ' ');
+    }
+
+    public static String quote(String s, int max) {
         if (s == null) {
             return "\"\"";
         }
@@ -64,7 +69,7 @@ final class Text {
         return sb.append('"').toString();
     }
 
-    static String quote(String s) {
+    public static String quote(String s) {
         return quote(s, 120);
     }
 }

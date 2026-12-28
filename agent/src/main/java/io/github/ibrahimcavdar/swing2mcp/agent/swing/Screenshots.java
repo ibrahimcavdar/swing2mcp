@@ -1,6 +1,5 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
-import javax.imageio.ImageIO;
 import javax.swing.RootPaneContainer;
 import java.awt.Component;
 import java.awt.Dialog;
@@ -9,8 +8,6 @@ import java.awt.Graphics2D;
 import java.awt.KeyboardFocusManager;
 import java.awt.Window;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.util.List;
 
 /**
@@ -18,13 +15,13 @@ import java.util.List;
  * screen pixels. Works when the window is behind other windows and needs no OS
  * screen-recording permission. Must run on the EDT.
  */
-final class Screenshots {
+public final class Screenshots {
 
     private Screenshots() {
     }
 
     /** The window a user would be looking at: modal dialog, then active window, then first frame. */
-    static Window defaultTarget() {
+    public static Window defaultTarget() {
         Dialog modal = SnapshotBuilder.activeModalDialog();
         if (modal != null && !SnapshotBuilder.isSystemFileDialog(modal)) {
             return modal;
@@ -43,7 +40,7 @@ final class Screenshots {
         return windows.isEmpty() ? null : windows.get(0);
     }
 
-    static BufferedImage render(Component target) {
+    public static BufferedImage render(Component target) {
         Component painted = target instanceof RootPaneContainer ? ((RootPaneContainer) target).getRootPane() : target;
         int width = Math.max(1, painted.getWidth());
         int height = Math.max(1, painted.getHeight());
@@ -57,11 +54,5 @@ final class Screenshots {
             g.dispose();
         }
         return image;
-    }
-
-    static byte[] png(BufferedImage image) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ImageIO.write(image, "png", out);
-        return out.toByteArray();
     }
 }

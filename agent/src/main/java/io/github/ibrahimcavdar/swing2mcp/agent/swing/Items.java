@@ -1,5 +1,7 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.Waiting.NotReady;
+import io.github.ibrahimcavdar.swing2mcp.agent.Text;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -20,7 +22,7 @@ import java.util.Map;
  * renderers paint), with the model value where it differs, and lookups by that text. Must run
  * on the EDT.
  */
-final class Items {
+public final class Items {
 
     static final int DEFAULT_LIMIT = 50;
     static final int MAX_LIMIT = 1000;
@@ -315,7 +317,7 @@ final class Items {
             }
             if (match == null) {
                 String where = p == 0 ? "at the top of the tree" : "under " + Text.quote(join(parts, p));
-                throw new Actions.NotReady("No node " + Text.quote(parts[p]) + " " + where + "; there are "
+                throw new NotReady("No node " + Text.quote(parts[p]) + " " + where + "; there are "
                         + (children.isEmpty() ? "no nodes" : children.toString()));
             }
             node = match;
@@ -334,7 +336,7 @@ final class Items {
 
     // ---------------------------------------------------------------- read_items
 
-    static String read(Component c, Map<String, String> p) {
+    public static String read(Component c, Map<String, String> p) {
         int start = Math.max(0, intParam(p, "start", 0));
         int limit = Math.min(MAX_LIMIT, Math.max(1, intParam(p, "limit", DEFAULT_LIMIT)));
         String find = Text.isBlank(p.get("find")) ? null : p.get("find").trim().toLowerCase(Locale.ROOT);
@@ -422,7 +424,7 @@ final class Items {
     }
 
     /** What one cell shows, and nothing else: for callers that compare it. Column by index or name. */
-    static String cell(Component c, Map<String, String> p) {
+    public static String cell(Component c, Map<String, String> p) {
         if (!(c instanceof JTable)) {
             throw new IllegalArgumentException(Actions.describe(c) + " is not a table");
         }

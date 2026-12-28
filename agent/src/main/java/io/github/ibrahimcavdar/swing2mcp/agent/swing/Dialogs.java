@@ -1,5 +1,7 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.DialogButtons;
+import io.github.ibrahimcavdar.swing2mcp.agent.Text;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
@@ -143,34 +145,18 @@ final class Dialogs {
         List<AbstractButton> buttons = new ArrayList<AbstractButton>();
         collectButtons(w, buttons);
         String wanted = name.trim();
-        for (String candidate : roleTexts(w, wanted)) {
-            for (AbstractButton b : buttons) {
-                if (candidate.equals(text(b))) {
-                    return b;
-                }
-            }
-        }
+        List<String> texts = new ArrayList<String>();
         for (AbstractButton b : buttons) {
-            if (text(b).equalsIgnoreCase(wanted)) {
-                return b;
-            }
+            texts.add(text(b));
         }
-        for (AbstractButton b : buttons) {
-            if (wanted.length() > 2 && text(b).toLowerCase(Locale.ROOT).startsWith(wanted.toLowerCase(Locale.ROOT))) {
-                return b;
-            }
+        int found = DialogButtons.find(texts, roleTexts(w, wanted), wanted);
+        if (found >= 0) {
+            return buttons.get(found);
         }
-        if (wanted.equalsIgnoreCase("close")) {
+        if (found == DialogButtons.CLOSE) {
             return null;
         }
-        List<String> names = new ArrayList<String>();
-        for (AbstractButton b : buttons) {
-            if (!text(b).isEmpty()) {
-                names.add(text(b));
-            }
-        }
-        throw new IllegalArgumentException("No button " + Text.quote(wanted) + " in " + summary(w) + "; buttons: " + names
-                + ", or \"close\" for the window's close box");
+        throw DialogButtons.none(texts, wanted, summary(w));
     }
 
     /** Texts the button of a role has in this look and feel (e.g. yes = "Evet" in Turkish). */

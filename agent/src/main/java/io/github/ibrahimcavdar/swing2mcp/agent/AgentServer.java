@@ -1,25 +1,16 @@
 package io.github.ibrahimcavdar.swing2mcp.agent;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import io.github.ibrahimcavdar.swing2mcp.agent.swing.SwingToolkit;
 
-import java.awt.Component;
-import java.awt.Dialog;
-import java.awt.Frame;
-import java.awt.Window;
+import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.lang.instrument.Instrumentation;
-import java.lang.management.ManagementFactory;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
@@ -73,54 +64,56 @@ final class AgentServer {
     private final String token;
     private final Object actionLock = new Object();
     private final RefRegistry refs = new RefRegistry();
-    private final Locators locators = new Locators(refs);
-    private final Actions actions = new Actions(refs);
-    private final Drags drags = new Drags(refs);
+    private final Toolkits toolkits = new Toolkits(refs);
     private final SpringSupport spring;
     private final HotReload hotReload;
 
     private AgentServer(String token, Instrumentation inst) {
         this.token = token;
-        this.spring = new SpringSupport(inst);
-        this.hotReload = new HotReload(inst, refs);
+        toolkits.add(new SwingToolkit(refs));
+        this.spring = new SpringSupport(inst, toolkits);
+        this.hotReload = new HotReload(inst, refs, toolkits);
     }
 
     static AgentServer start(AgentOptions options, Instrumentation inst) throws Exception {
         final AgentServer agent = new AgentServer(newToken(), inst);
-        ErrorMonitor.get().check();
-        final HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), options.port), 0);
-        http.setExecutor(daemonPool());
-        http.createContext("/", new HttpHandler() {
-            public void handle(HttpExchange exchange) throws IOException {
+        agent.toolkits.watchErrors();
+        Exchange.Handler handler = new Exchange.Handler() {
+            public void handle(Exchange exchange) throws IOException {
                 agent.handle(exchange);
             }
-        });
-        // The dispatcher thread inherits the daemon flag of the thread that starts the
-        // server, so start it from a daemon thread: the agent must never keep the JVM alive.
-        Thread starter = new Thread(new Runnable() {
-            public void run() {
-                http.start();
-            }
-        }, "swing2mcp-start");
-        starter.setDaemon(true);
-        starter.start();
-        starter.join();
-        register(options.registrationDir, http.getAddress().getPort(), agent.token);
+        };
+        // Without the module jdk.httpserver (a modular application, a small jlink image) a server of our own.
+        int port = jdkHttpServer() ? JdkHttp.start(options.port, daemonPool(), handler)
+                : SocketHttp.start(options.port, daemonPool(), handler);
+        register(options.registrationDir, port, agent.token);
         return agent;
+    }
+
+    private static boolean jdkHttpServer() {
+        try {
+            Class.forName("com.sun.net.httpserver.HttpServer", false, AgentServer.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        } catch (LinkageError e) {
+            return false;
+        }
     }
 
     // ---------------------------------------------------------------- HTTP plumbing
 
-    private void handle(HttpExchange exchange) throws IOException {
+    private void handle(Exchange exchange) throws IOException {
         try {
-            String supplied = exchange.getRequestHeaders().getFirst(TOKEN_HEADER);
+            String supplied = exchange.header(TOKEN_HEADER);
             if (supplied == null || !MessageDigest.isEqual(supplied.getBytes(UTF8), token.getBytes(UTF8))) {
                 send(exchange, 401, "text/plain", "invalid token".getBytes(UTF8));
                 return;
             }
             Map<String, String> params = params(exchange);
-            String path = exchange.getRequestURI().getPath();
-            ErrorMonitor.get().check();
+            String path = exchange.path();
+            toolkits.begin();
+            toolkits.watchErrors();
             // Actions run one at a time: their steps must not interleave on the UI thread
             // (parallel calls could otherwise type into the field another call just focused).
             Object lock = ACTIONS.contains(path) ? actionLock : new Object();
@@ -130,55 +123,55 @@ final class AgentServer {
                 } else if ("/snapshot".equals(path)) {
                     text(exchange, 200, snapshot(params) + ErrorMonitor.get().takeReport());
                 } else if ("/locate".equals(path)) {
-                    text(exchange, 200, locate(params));
+                    text(exchange, 200, toolkits.locate(params));
                 } else if ("/cell".equals(path)) {
                     text(exchange, 200, cell(params));
                 } else if ("/screenshot".equals(path)) {
                     send(exchange, 200, "image/png", screenshot(params));
                 } else if ("/click".equals(path)) {
-                    action(exchange, actions.answering(params, new Callable<Actions.Result>() {
-                        public Actions.Result call() throws Exception {
-                            return actions.click(params);
+                    action(exchange, toolkits.answering(params, new Callable<Result>() {
+                        public Result call() throws Exception {
+                            return toolkits.forRequest(params).click(params);
                         }
                     }));
                 } else if ("/type".equals(path)) {
-                    action(exchange, actions.answering(params, new Callable<Actions.Result>() {
-                        public Actions.Result call() throws Exception {
-                            return actions.type(params);
+                    action(exchange, toolkits.answering(params, new Callable<Result>() {
+                        public Result call() throws Exception {
+                            return toolkits.forRequest(params).type(params);
                         }
                     }));
                 } else if ("/select".equals(path)) {
-                    action(exchange, actions.answering(params, new Callable<Actions.Result>() {
-                        public Actions.Result call() throws Exception {
-                            return actions.select(params);
+                    action(exchange, toolkits.answering(params, new Callable<Result>() {
+                        public Result call() throws Exception {
+                            return toolkits.forRequest(params).select(params);
                         }
                     }));
                 } else if ("/hover".equals(path)) {
-                    action(exchange, actions.hover(params));
+                    action(exchange, toolkits.forRequest(params).hover(params));
                 } else if ("/expand".equals(path)) {
-                    action(exchange, actions.expand(params));
+                    action(exchange, toolkits.forRequest(params).expand(params));
                 } else if ("/read".equals(path)) {
                     text(exchange, 200, read(params) + ErrorMonitor.get().takeReport());
                 } else if ("/key".equals(path)) {
-                    action(exchange, actions.answering(params, new Callable<Actions.Result>() {
-                        public Actions.Result call() throws Exception {
-                            return actions.pressKey(params);
+                    action(exchange, toolkits.answering(params, new Callable<Result>() {
+                        public Result call() throws Exception {
+                            return toolkits.forRequest(params).pressKey(params);
                         }
                     }));
                 } else if ("/menu".equals(path)) {
-                    action(exchange, actions.answering(params, new Callable<Actions.Result>() {
-                        public Actions.Result call() throws Exception {
-                            return actions.selectMenu(params);
+                    action(exchange, toolkits.answering(params, new Callable<Result>() {
+                        public Result call() throws Exception {
+                            return toolkits.forRequest(params).selectMenu(params);
                         }
                     }));
                 } else if ("/drag".equals(path)) {
-                    action(exchange, actions.answering(params, new Callable<Actions.Result>() {
-                        public Actions.Result call() throws Exception {
-                            return drags.drag(params);
+                    action(exchange, toolkits.answering(params, new Callable<Result>() {
+                        public Result call() throws Exception {
+                            return toolkits.forDrag(params).drag(params);
                         }
                     }));
                 } else if ("/dialog".equals(path)) {
-                    action(exchange, actions.handleDialog(params));
+                    action(exchange, toolkits.forRequest(params).handleDialog(params));
                 } else if ("/spring/beans".equals(path)) {
                     text(exchange, 200, spring.beans(params.get("filter")));
                 } else if ("/spring/open".equals(path)) {
@@ -194,20 +187,21 @@ final class AgentServer {
             }
         } catch (IllegalArgumentException e) {
             text(exchange, 400, e.getMessage() + ErrorMonitor.get().takeReport());
-        } catch (Edt.BusyException e) {
+        } catch (Waiting.BusyException e) {
             text(exchange, 503, e.getMessage() + ErrorMonitor.get().takeReport());
         } catch (Throwable t) {
             text(exchange, 500, t.toString());
         } finally {
+            toolkits.end();
             exchange.close();
         }
     }
 
-    private static Map<String, String> params(HttpExchange exchange) throws IOException {
+    private static Map<String, String> params(Exchange exchange) throws IOException {
         Map<String, String> result = new HashMap<String, String>();
-        parseForm(exchange.getRequestURI().getRawQuery(), result);
-        if ("POST".equalsIgnoreCase(exchange.getRequestMethod())) {
-            parseForm(new String(readAll(exchange.getRequestBody()), UTF8), result);
+        parseForm(exchange.rawQuery(), result);
+        if ("POST".equalsIgnoreCase(exchange.method())) {
+            parseForm(new String(readAll(exchange.body()), UTF8), result);
         }
         return result;
     }
@@ -234,168 +228,86 @@ final class AgentServer {
         return out.toByteArray();
     }
 
-    private static void text(HttpExchange exchange, int status, String body) throws IOException {
+    private static void text(Exchange exchange, int status, String body) throws IOException {
         send(exchange, status, "text/plain; charset=utf-8", body.getBytes(UTF8));
     }
 
-    private static void send(HttpExchange exchange, int status, String type, byte[] body) throws IOException {
-        exchange.getResponseHeaders().set("Content-Type", type);
-        exchange.sendResponseHeaders(status, body.length);
-        OutputStream out = exchange.getResponseBody();
-        out.write(body);
-        out.close();
+    private static void send(Exchange exchange, int status, String type, byte[] body) throws IOException {
+        exchange.respond(status, type, body);
     }
 
     // ---------------------------------------------------------------- endpoints
 
     private String ping() throws Exception {
         StringBuilder sb = new StringBuilder();
-        sb.append("pid=").append(pid()).append('\n');
+        sb.append("pid=").append(Jvm.pid()).append('\n');
         sb.append("java=").append(System.getProperty("java.version")).append('\n');
         sb.append("command=").append(System.getProperty("sun.java.command", "")).append('\n');
         sb.append("hotReload=").append(hotReload.capability()).append('\n');
-        String titles = Edt.call(new Callable<String>() {
-            public String call() {
-                StringBuilder t = new StringBuilder();
-                for (Window window : SnapshotBuilder.showingWindows()) {
-                    String title = window instanceof Frame ? ((Frame) window).getTitle()
-                            : window instanceof Dialog ? ((Dialog) window).getTitle() : null;
-                    if (title != null) {
-                        t.append(t.length() > 0 ? ", " : "").append(Text.quote(title));
-                    }
-                }
-                return t.toString();
-            }
-        }, 2000);
-        sb.append("windows=").append(titles).append('\n');
+        sb.append("windows=").append(toolkits.windowTitles()).append('\n');
         return sb.toString();
     }
 
     private String snapshot(Map<String, String> params) throws Exception {
-        final SnapshotBuilder.Options options = new SnapshotBuilder.Options();
-        if (params.get("maxRows") != null) {
-            options.maxRows = Integer.parseInt(params.get("maxRows"));
-        }
-        options.expandMenus = "true".equalsIgnoreCase(params.get("expandMenus"));
-        final String windowRef = params.get("window");
-        return Edt.call(new Callable<String>() {
-            public String call() {
-                Window only = null;
-                if (!Text.isBlank(windowRef)) {
-                    Component c = locators.now(windowRef.trim());
-                    if (!(c instanceof Window)) {
-                        throw new IllegalArgumentException(windowRef + " is not a window ref");
-                    }
-                    only = (Window) c;
-                }
-                return new SnapshotBuilder(refs, options).build(only);
-            }
-        }, SNAPSHOT_TIMEOUT_MS);
+        return toolkits.snapshot(params).text;
     }
 
     private String read(final Map<String, String> params) throws Exception {
-        final String ref = params.get("ref");
-        if (Text.isBlank(ref)) {
-            throw new IllegalArgumentException("Missing parameter: ref");
-        }
-        final Component c = locators.resolve(ref.trim(), params);
-        return Edt.call(new Callable<String>() {
+        final Toolkit toolkit = toolkits.forRequest(params);
+        final Object element = element(params);
+        return toolkit.call(new Callable<String>() {
             public String call() {
-                return Items.read(c, params);
+                return toolkit.read(element, params);
             }
         }, SNAPSHOT_TIMEOUT_MS);
     }
 
     private String cell(final Map<String, String> params) throws Exception {
-        final String ref = params.get("ref");
+        final Toolkit toolkit = toolkits.forRequest(params);
+        final Object element = element(params);
+        return toolkit.call(new Callable<String>() {
+            public String call() {
+                return toolkit.cell(element, params);
+            }
+        }, SNAPSHOT_TIMEOUT_MS);
+    }
+
+    /** What the parameter ref, which is required, stands for. */
+    private Object element(Map<String, String> params) throws Exception {
+        String ref = params.get("ref");
         if (Text.isBlank(ref)) {
             throw new IllegalArgumentException("Missing parameter: ref");
         }
-        final Component c = locators.resolve(ref.trim(), params);
-        return Edt.call(new Callable<String>() {
-            public String call() {
-                return Items.cell(c, params);
-            }
-        }, SNAPSHOT_TIMEOUT_MS);
-    }
-
-    /**
-     * What a locator (or ref) stands for right now: its ref, then its part of the snapshot. A locator that
-     * matches nothing is waited for, up to timeoutMs.
-     */
-    private String locate(final Map<String, String> params) throws Exception {
-        final String target = params.get("ref");
-        if (Text.isBlank(target)) {
-            throw new IllegalArgumentException("Missing parameter: ref");
-        }
-        if (Locators.isRef(target)) {
-            throw new IllegalArgumentException("locate takes a locator such as button \"Save\", not a ref");
-        }
-        final String locator = target.trim();
-        final String[] value = new String[1];
-        Locators.Found found = Actions.whenUsable(params, new StringBuilder(), new Callable<Locators.Found>() {
-            public Locators.Found call() {
-                Locators.Found f = locators.find(locator);
-                value[0] = exactText(f.component);
-                return f;
-            }
-        });
-        return "ref=" + refs.refFor(found.component)
-                + (value[0] == null ? "" : " value=" + java.net.URLEncoder.encode(value[0], "UTF-8"))
-                + "\n" + found.text;
-    }
-
-    /**
-     * The whole text of a text component, for a caller that compares it: the snapshot shortens a long
-     * value and writes a line break as \n, which cannot be told from a backslash and an n. Null for
-     * other components and for password fields.
-     */
-    private static String exactText(Component c) {
-        if (!(c instanceof javax.swing.text.JTextComponent) || c instanceof javax.swing.JPasswordField) {
-            return null;
-        }
-        javax.swing.text.JTextComponent text = (javax.swing.text.JTextComponent) c;
-        try {
-            return text.getDocument().getText(0, text.getDocument().getLength());
-        } catch (Exception e) {
-            return text.getText();
-        }
+        return toolkits.locators().resolve(ref.trim(), params);
     }
 
     private byte[] screenshot(Map<String, String> params) throws Exception {
+        final Toolkit toolkit = toolkits.forRequest(params);
         final String ref = params.get("ref");
-        final Component given = Text.isBlank(ref) ? null : locators.resolve(ref.trim(), params);
-        BufferedImage image = Edt.call(new Callable<BufferedImage>() {
+        final Object given = Text.isBlank(ref) ? null : element(params);
+        BufferedImage image = toolkit.call(new Callable<BufferedImage>() {
             public BufferedImage call() {
-                Component target = given;
-                if (target == null) {
-                    target = Screenshots.defaultTarget();
-                    if (target == null) {
-                        throw new IllegalArgumentException("No visible window to capture");
-                    }
-                } else {
-                    if (!target.isShowing()) {
-                        throw new IllegalArgumentException(ref + " is not visible");
-                    }
-                }
-                return Screenshots.render(target);
+                return toolkit.screenshot(given, ref);
             }
         }, SNAPSHOT_TIMEOUT_MS);
-        return Screenshots.png(image);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
     }
 
     /** Sends an action's result; one that could not be done is an error (400), with the snapshot. */
-    private void action(HttpExchange exchange, Actions.Result result) throws IOException {
+    private void action(Exchange exchange, Result result) throws IOException {
         text(exchange, result.failed ? 400 : 200, afterAction(result));
     }
 
     /** The action's message, the exceptions it caused in the application, and the new snapshot. */
-    private String afterAction(Actions.Result result) {
+    private String afterAction(Result result) {
         String message = result.message + ErrorMonitor.get().takeReport();
         if (!result.settled) {
             return message;
         }
         try {
+            toolkits.begin(); // the action may have brought a toolkit into use
             return message + "\n\n" + snapshot(new HashMap<String, String>());
         } catch (Exception e) {
             return message + "\n\n(snapshot failed: " + e.getMessage() + ")";
@@ -425,17 +337,22 @@ final class AgentServer {
         String last = null;
         while (true) {
             try {
-                last = snapshot(new HashMap<String, String>());
+                toolkits.begin(); // one may come into use while we wait
+                Toolkits.Snapshot now = toolkits.snapshot(new HashMap<String, String>());
+                last = now.text;
+                // Where not everything could be listed, what is not there has not gone.
                 boolean ready;
                 if (Text.isBlank(text)) {
-                    ready = !last.startsWith("(no visible windows)");
+                    ready = now.listed.length() > 0 && !now.listed.startsWith("(no visible windows)");
+                } else if (gone) {
+                    ready = now.complete && !now.listed.contains(text);
                 } else {
-                    ready = last.contains(text) != gone;
+                    ready = now.listed.contains(text);
                 }
                 if (ready) {
                     return new Waited("Condition met.\n\n" + last, false);
                 }
-            } catch (Edt.BusyException busy) {
+            } catch (Waiting.BusyException busy) {
                 // keep waiting; the application is still working
             }
             if (System.currentTimeMillis() >= deadline) {
@@ -449,20 +366,14 @@ final class AgentServer {
 
     // ---------------------------------------------------------------- registration
 
-    static String pid() {
-        String name = ManagementFactory.getRuntimeMXBean().getName();
-        int at = name.indexOf('@');
-        return at > 0 ? name.substring(0, at) : name;
-    }
-
     private static void register(File dir, int port, String token) throws IOException {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("cannot create " + dir);
         }
-        final File file = new File(dir, pid() + ".properties");
-        File tmp = new File(dir, pid() + ".tmp");
+        final File file = new File(dir, Jvm.pid() + ".properties");
+        File tmp = new File(dir, Jvm.pid() + ".tmp");
         Properties props = new Properties();
-        props.setProperty("pid", pid());
+        props.setProperty("pid", Jvm.pid());
         props.setProperty("port", String.valueOf(port));
         props.setProperty("token", token);
         props.setProperty("java", System.getProperty("java.version"));

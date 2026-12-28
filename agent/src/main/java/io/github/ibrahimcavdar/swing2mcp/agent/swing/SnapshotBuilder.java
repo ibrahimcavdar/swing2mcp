@@ -1,5 +1,9 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.Toolkit;
+import io.github.ibrahimcavdar.swing2mcp.agent.Outline;
+import io.github.ibrahimcavdar.swing2mcp.agent.RefRegistry;
+import io.github.ibrahimcavdar.swing2mcp.agent.Text;
 import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -53,12 +57,12 @@ import java.util.List;
  * AI model can read, in the spirit of Playwright's accessibility snapshot. Every
  * element gets a {@code [ref=eN]} that the action endpoints accept. Must run on the EDT.
  */
-final class SnapshotBuilder {
+public final class SnapshotBuilder {
 
-    static final class Options {
+    public static final class Options {
         /** Rows of tables and items of lists shown; trees show twice as many rows. */
-        int maxRows = 10;
-        boolean expandMenus = false;
+        public int maxRows = 10;
+        public boolean expandMenus = false;
     }
 
     /** Columns and characters per cell shown for a table; read_items gives the rest. */
@@ -67,68 +71,32 @@ final class SnapshotBuilder {
 
     private final RefRegistry refs;
     private final Options options;
-    private final StringBuilder out = new StringBuilder();
+    private final Outline outline = new Outline();
+    private final StringBuilder out = outline.text();
     private final Naming naming = new Naming();
     /** Where keys go now (also in an inactive window); marked "focused". */
     private Component focusOwner;
-    /** The components that got a line, in order; only kept when {@link #collectEntries()} was called. */
-    private List<Entry> entries;
+    /** Whether to remember which component each line describes. */
+    private boolean collectEntries;
     /** The component whose line is being written: set by {@link #ref}, taken by {@link #line}. */
     private Component pending;
 
-    /** A component with its own line in the snapshot: what a locator can find. */
-    static final class Entry {
-        final Component component;
-        final int depth;
-        final String line;
-        /** The Java field of the application that holds the component, or null. */
-        final String field;
-        /** The entry this one is listed under (its window, group, panel...), or null for a window. */
-        final Entry parent;
-        final int start;
-
-        Entry(Component component, int depth, String line, String field, Entry parent, int start) {
-            this.component = component;
-            this.depth = depth;
-            this.line = line;
-            this.field = field;
-            this.parent = parent;
-            this.start = start;
-        }
-    }
-
     /** Call before {@link #build}: makes it remember which component each line describes. */
     SnapshotBuilder collectEntries() {
-        entries = new ArrayList<Entry>();
+        collectEntries = true;
         return this;
     }
 
-    List<Entry> entries() {
-        return entries;
+    Outline outline() {
+        return outline;
     }
 
-    /** The lines of an entry and of everything listed under it, without the entry's own indentation. */
-    String textOf(Entry entry) {
-        int end = out.length();
-        for (int i = entries.indexOf(entry) + 1; i < entries.size(); i++) {
-            if (entries.get(i).depth <= entry.depth) {
-                end = entries.get(i).start;
-                break;
-            }
-        }
-        StringBuilder sb = new StringBuilder();
-        for (String line : out.substring(entry.start, end).split("\n")) {
-            sb.append(line.length() >= entry.depth * 2 ? line.substring(entry.depth * 2) : line).append('\n');
-        }
-        return sb.toString();
-    }
-
-    SnapshotBuilder(RefRegistry refs, Options options) {
+    public SnapshotBuilder(RefRegistry refs, Options options) {
         this.refs = refs;
         this.options = options;
     }
 
-    static List<Window> showingWindows() {
+    public static List<Window> showingWindows() {
         List<Window> result = new ArrayList<Window>();
         for (Window window : Window.getWindows()) {
             // the operating system's file dialog has no size here on Windows, but it is on screen
@@ -189,7 +157,7 @@ final class SnapshotBuilder {
         return shown == null || shown.equals(committed) ? null : shown;
     }
 
-    static Dialog activeModalDialog() {
+    public static Dialog activeModalDialog() {
         Window active = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
         if (active instanceof Dialog && ((Dialog) active).isModal() && active.isShowing()) {
             return (Dialog) active;
@@ -216,10 +184,10 @@ final class SnapshotBuilder {
         return found;
     }
 
-    String build(Window only) {
+    public String build(Window only) {
         List<Window> windows = showingWindows();
         if (windows.isEmpty()) {
-            return "(no visible windows)\n";
+            return out.append(Toolkit.NO_WINDOWS).toString();
         }
         focusOwner = Keys.focusOwner();
         Dialog modal = activeModalDialog();
@@ -815,19 +783,10 @@ final class SnapshotBuilder {
     }
 
     private void line(int depth, String text) {
-        if (entries != null && pending != null) {
-            Entry parent = null;
-            for (int i = entries.size() - 1; i >= 0 && parent == null; i--) {
-                if (entries.get(i).depth < depth) {
-                    parent = entries.get(i);
-                }
-            }
-            entries.add(new Entry(pending, depth, text, naming.fieldName(pending), parent, out.length()));
+        if (collectEntries && pending != null) {
+            outline.entry(pending, depth, text, naming.fieldName(pending));
         }
         pending = null;
-        for (int i = 0; i < depth; i++) {
-            out.append("  ");
-        }
-        out.append("- ").append(text).append('\n');
+        outline.line(depth, text);
     }
 }

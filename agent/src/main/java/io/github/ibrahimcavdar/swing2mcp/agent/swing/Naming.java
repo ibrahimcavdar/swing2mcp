@@ -1,5 +1,7 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.ClassInfo;
+import io.github.ibrahimcavdar.swing2mcp.agent.Text;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -32,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Order: JLabel.setLabelFor, explicit accessible name, tooltip, a label to the left on
  * the same row or directly above, and finally the Java field that holds the component.
  */
-final class Naming {
+public final class Naming {
 
     private static final Map<Class<?>, Field[]> COMPONENT_FIELDS = new ConcurrentHashMap<Class<?>, Field[]>();
     private static final int MAX_LEFT_GAP = 250;
@@ -44,10 +46,8 @@ final class Naming {
     private final Map<Component, String> fieldNames = new IdentityHashMap<Component, String>();
     private final Set<Object> scannedOwners = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
 
-    static boolean isJdkClass(Class<?> type) {
-        String name = type.getName();
-        return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("sun.")
-                || name.startsWith("com.sun.") || name.startsWith("jdk.") || name.startsWith("apple.");
+    public static boolean isJdkClass(Class<?> type) {
+        return ClassInfo.isJdkClass(type);
     }
 
     /** Components that get their name from a nearby label rather than from their own text. */

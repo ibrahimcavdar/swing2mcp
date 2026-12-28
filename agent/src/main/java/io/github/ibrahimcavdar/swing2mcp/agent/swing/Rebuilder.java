@@ -1,5 +1,11 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.RefRegistry;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
 import javax.swing.JComponent;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
@@ -27,7 +33,7 @@ import java.lang.reflect.Modifier;
  * constructor, a new instance replaces the old one in its parent, and application fields that
  * pointed to the old instance are updated.
  */
-final class Rebuilder {
+public final class Rebuilder {
 
     /** Common names of UI construction methods: NetBeans, JBuilder, IntelliJ GUI designer, hand-written. */
     private static final String[] INIT_NAMES = {"initComponents", "jbInit", "$$$setupUI$$$", "initUI", "initGUI",
@@ -37,7 +43,7 @@ final class Rebuilder {
     }
 
     /** No-argument instance method that builds the UI, searched through application superclasses. */
-    static Method findInitMethod(Class<?> type) {
+    public static Method findInitMethod(Class<?> type) {
         for (Class<?> k = type; k != null && !Naming.isJdkClass(k); k = k.getSuperclass()) {
             for (Method method : k.getDeclaredMethods()) {
                 if (method.getParameterTypes().length == 0 && !Modifier.isStatic(method.getModifiers())
@@ -70,7 +76,7 @@ final class Rebuilder {
         return false;
     }
 
-    static boolean succeeded(String outcome) {
+    public static boolean succeeded(String outcome) {
         return outcome.startsWith(REBUILT) || outcome.startsWith(REPLACED);
     }
 
@@ -78,7 +84,7 @@ final class Rebuilder {
     private static final String REPLACED = "replaced by a new instance";
 
     /** Returns what was done, for the reply. */
-    static String rebuild(Component component) {
+    public static String rebuild(Component component) {
         Method init = findInitMethod(component.getClass());
         if (init != null) {
             return inPlace(component, init);
@@ -188,5 +194,72 @@ final class Rebuilder {
             }
         }
         return count;
+    }
+
+    // ------------------------------------------------------------------ after a hot reload
+
+    /** Runs on the EDT. */
+    static List<String> rebuildAll(RefRegistry refs, Set<Class<?>> types, List<Component> explicit) {
+        List<Component> targets = new ArrayList<Component>(explicit);
+        if (!types.isEmpty()) {
+            for (Window window : Window.getWindows()) {
+                if (window.isDisplayable()) {
+                    collectInstances(window, types, targets);
+                }
+            }
+        }
+        // Outer components first. A successfully rebuilt container rebuilds its children too, so
+        // those are skipped; children of a container that could not be rebuilt are still tried.
+        Collections.sort(targets, new java.util.Comparator<Component>() {
+            public int compare(Component a, Component b) {
+                return depth(a) - depth(b);
+            }
+        });
+        Set<Component> done = Collections.newSetFromMap(new IdentityHashMap<Component, Boolean>());
+        Set<Component> rebuilt = Collections.newSetFromMap(new IdentityHashMap<Component, Boolean>());
+        List<String> lines = new ArrayList<String>();
+        for (Component target : targets) {
+            if (!done.add(target) || hasAncestorIn(target, rebuilt)) {
+                continue;
+            }
+            String outcome = Rebuilder.rebuild(target);
+            if (Rebuilder.succeeded(outcome)) {
+                rebuilt.add(target);
+            }
+            String name = target.getClass().getName();
+            lines.add(name.substring(name.lastIndexOf('.') + 1) + " [ref=" + refs.refFor(target) + "]: " + outcome);
+        }
+        return lines;
+    }
+
+    private static int depth(Component component) {
+        int depth = 0;
+        for (Container parent = component.getParent(); parent != null; parent = parent.getParent()) {
+            depth++;
+        }
+        return depth;
+    }
+
+    private static void collectInstances(Component component, Set<Class<?>> types, List<Component> into) {
+        for (Class<?> type = component.getClass(); type != null && !Naming.isJdkClass(type); type = type.getSuperclass()) {
+            if (types.contains(type)) {
+                into.add(component);
+                break;
+            }
+        }
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                collectInstances(child, types, into);
+            }
+        }
+    }
+
+    private static boolean hasAncestorIn(Component component, Set<Component> set) {
+        for (Container parent = component.getParent(); parent != null; parent = parent.getParent()) {
+            if (set.contains(parent)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

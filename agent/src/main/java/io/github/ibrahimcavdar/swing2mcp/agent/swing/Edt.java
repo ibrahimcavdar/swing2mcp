@@ -1,5 +1,7 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.Waiting.BusyException;
+import io.github.ibrahimcavdar.swing2mcp.agent.Waiting.UiThread;
 import java.awt.EventQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -8,18 +10,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /** Helpers for running code on the Event Dispatch Thread without ever blocking forever. */
-final class Edt {
-
-    static final class BusyException extends Exception {
-        BusyException(long timeoutMs) {
-            super("UI thread (EDT) did not respond within " + timeoutMs + " ms; the application may be busy");
-        }
-    }
+public final class Edt {
 
     private Edt() {
     }
 
-    static <T> T call(Callable<T> task, long timeoutMs) throws Exception {
+    public static final UiThread UI = new UiThread() {
+        public <T> T call(Callable<T> task, long timeoutMs) throws Exception {
+            return Edt.call(task, timeoutMs);
+        }
+    };
+
+    public static <T> T call(Callable<T> task, long timeoutMs) throws Exception {
         if (EventQueue.isDispatchThread()) {
             return task.call();
         }
@@ -28,7 +30,8 @@ final class Edt {
         try {
             return future.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            throw new BusyException(timeoutMs);
+            throw new BusyException("UI thread (EDT) did not respond within " + timeoutMs
+                    + " ms; the application may be busy");
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof Exception) {

@@ -1,5 +1,17 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import static io.github.ibrahimcavdar.swing2mcp.agent.MenuPaths.join;
+import io.github.ibrahimcavdar.swing2mcp.agent.Picks;
+import io.github.ibrahimcavdar.swing2mcp.agent.Picks.Pick;
+import io.github.ibrahimcavdar.swing2mcp.agent.MenuPaths;
+import io.github.ibrahimcavdar.swing2mcp.agent.Result;
+import io.github.ibrahimcavdar.swing2mcp.agent.Waiting;
+import io.github.ibrahimcavdar.swing2mcp.agent.Waiting.NotReady;
+import io.github.ibrahimcavdar.swing2mcp.agent.Waiting.Stopped;
+import io.github.ibrahimcavdar.swing2mcp.agent.ErrorMonitor;
+import io.github.ibrahimcavdar.swing2mcp.agent.Locators;
+import io.github.ibrahimcavdar.swing2mcp.agent.RefRegistry;
+import io.github.ibrahimcavdar.swing2mcp.agent.Text;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -40,6 +52,12 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static io.github.ibrahimcavdar.swing2mcp.agent.Args.checkIndex;
+import static io.github.ibrahimcavdar.swing2mcp.agent.Args.intParam;
+import static io.github.ibrahimcavdar.swing2mcp.agent.Args.optInt;
+import static io.github.ibrahimcavdar.swing2mcp.agent.Args.pick;
+import static io.github.ibrahimcavdar.swing2mcp.agent.Waiting.sleep;
+
 /**
  * User-like actions. Before acting we wait (up to timeoutMs) until the component can take
  * input: showing, enabled, editable where relevant, and not blocked by a modal dialog or a busy
@@ -47,44 +65,22 @@ import java.util.concurrent.atomic.AtomicReference;
  * invokeLater so that an action which opens a modal dialog does not block the agent.
  * Afterwards we wait for the EDT to drain before reporting back.
  */
-final class Actions {
+public final class Actions {
 
     private static final long SETTLE_TIMEOUT_MS = 5000;
     private static final long CHECK_TIMEOUT_MS = 3000;
-    /** How long an action waits for its component to become usable, unless timeoutMs is given. */
-    static final long DEFAULT_WAIT_MS = 10000;
-    private static final long POLL_MS = 100;
     /** Windows opens context menus on mouse release, other systems on press (MouseEvent.isPopupTrigger). */
     static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
-    /** How long an action with dialog=... waits for the dialog to open. */
-    private static final long DIALOG_WAIT_MS = 3000;
 
     private final RefRegistry refs;
     private final Locators locators;
 
-    Actions(RefRegistry refs) {
+    public Actions(RefRegistry refs, Locators locators) {
         this.refs = refs;
-        this.locators = new Locators(refs);
+        this.locators = locators;
     }
 
-    static final class Result {
-        final String message;
-        final boolean settled;
-        /** The action could not be done (e.g. the focus was refused); reported as an error. */
-        final boolean failed;
-
-        Result(String message, boolean settled) {
-            this(message, settled, false);
-        }
-
-        Result(String message, boolean settled, boolean failed) {
-            this.message = message;
-            this.settled = settled;
-            this.failed = failed;
-        }
-    }
-
-    Result click(final Map<String, String> p) throws Exception {
+    public Result click(final Map<String, String> p) throws Exception {
         final Component c = header(resolve(p), p);
         final int clickCount = intParam(p, "clickCount", 1);
         final int button = button(p.get("button"));
@@ -161,7 +157,7 @@ final class Actions {
      * pressing a button: the application gets mouse-entered and mouse-moved, as when a user points at it.
      * With wheel=N the mouse wheel is turned there as well, one event per notch; positive is down.
      */
-    Result hover(final Map<String, String> p) throws Exception {
+    public Result hover(final Map<String, String> p) throws Exception {
         final Component c = header(resolve(p), p);
         final int modifiers = Keys.modifiers(p.get("modifiers"));
         final Integer rowParam = optInt(p, "row");
@@ -253,7 +249,7 @@ final class Actions {
         return Keys.focusRefused(c, owner);
     }
 
-    Result type(final Map<String, String> p) throws Exception {
+    public Result type(final Map<String, String> p) throws Exception {
         final Component c = resolve(p);
         final String text = p.get("text") == null ? "" : p.get("text");
         final boolean submit = "true".equalsIgnoreCase(p.get("submit"));
@@ -321,7 +317,7 @@ final class Actions {
                 });
     }
 
-    Result select(final Map<String, String> p) throws Exception {
+    public Result select(final Map<String, String> p) throws Exception {
         if (!Text.isBlank(p.get("values")) || !Text.isBlank(p.get("indexes")) || !Text.isBlank(p.get("to"))
                 || "true".equalsIgnoreCase(p.get("add")) || "true".equalsIgnoreCase(p.get("deselect"))) {
             return selectMany(p);
@@ -434,30 +430,6 @@ final class Actions {
         return perform(waited + "Selected " + Text.quote(chosen) + " in " + describe(c), action.get());
     }
 
-    /** An entry of a multi-selection: a row/index or a value, optionally a range up to toRow/toValue. */
-    private static final class Pick {
-        final Integer row;
-        final String value;
-        final Integer toRow;
-        final String toValue;
-
-        Pick(Integer row, String value, Integer toRow, String toValue) {
-            this.row = row;
-            this.value = value;
-            this.toRow = toRow;
-            this.toValue = toValue;
-        }
-
-        boolean range() {
-            return toRow != null || toValue != null;
-        }
-
-        String label() {
-            String from = value != null ? Text.quote(value, 60) : "#" + row;
-            return range() ? from + " to " + (toValue != null ? Text.quote(toValue, 60) : "#" + toRow) : from;
-        }
-    }
-
     /** A click of a multi-selection: on a row or value, with modifier keys, perhaps only if (not) selected. */
     private static final class PickClick {
         static final int ALWAYS = 0;
@@ -476,54 +448,6 @@ final class Actions {
         }
     }
 
-    private static List<Pick> picks(Map<String, String> p) {
-        List<Pick> picks = new ArrayList<Pick>();
-        String values = p.get("values");
-        if (!Text.isBlank(values)) {
-            for (String line : values.split("\n")) {
-                String v = line.replace("\r", "");
-                if (!Text.isBlank(v)) {
-                    picks.add(new Pick(null, v, null, null));
-                }
-            }
-        }
-        String indexes = p.get("indexes");
-        if (!Text.isBlank(indexes)) {
-            for (String part : indexes.trim().split("[,;\\s]+")) {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*(?:-|\\.\\.)\\s*(\\d+)").matcher(part);
-                try {
-                    if (m.matches()) {
-                        picks.add(new Pick(Integer.valueOf(m.group(1)), null, Integer.valueOf(m.group(2)), null));
-                    } else if (part.length() > 0) {
-                        picks.add(new Pick(Integer.valueOf(part), null, null, null));
-                    }
-                } catch (NumberFormatException e) {
-                    throw new IllegalArgumentException("indexes must be numbers or ranges such as \"0,2,5-8\": " + indexes);
-                }
-            }
-        }
-        String value = Text.isBlank(p.get("value")) ? null : p.get("value");
-        Integer index = optInt(p, "index");
-        String to = Text.isBlank(p.get("to")) ? null : p.get("to");
-        if (value != null || index != null) {
-            Integer toRow = null;
-            if (to != null && value == null) {
-                try {
-                    toRow = Integer.valueOf(to.trim());
-                } catch (NumberFormatException e) {
-                    throw new IllegalArgumentException("With index, to must be an index too: " + to);
-                }
-            }
-            picks.add(new Pick(index, value, toRow, value != null ? to : null));
-        } else if (to != null) {
-            throw new IllegalArgumentException("to ends a range: give its start as value or index");
-        }
-        if (picks.isEmpty()) {
-            throw new IllegalArgumentException("Say what to select: value, index, values or indexes");
-        }
-        return picks;
-    }
-
     /**
      * Selects several entries of a list, table or tree like a user, with real clicks: the first
      * entry with a plain click (Ctrl with add=true), the others with Ctrl, a range's end with
@@ -534,7 +458,7 @@ final class Actions {
         final Integer col = optInt(p, "col");
         final boolean add = "true".equalsIgnoreCase(p.get("add"));
         final boolean deselect = "true".equalsIgnoreCase(p.get("deselect"));
-        final List<Pick> picks = picks(p);
+        final List<Pick> picks = Picks.parse(p);
         final StringBuilder waited = new StringBuilder();
         final List<PickClick> clicks = whenUsable(p, waited, new Callable<List<PickClick>>() {
             public List<PickClick> call() {
@@ -646,7 +570,7 @@ final class Actions {
      * in a file chooser, then presses a button (by text or role: ok, yes, no, cancel, open, save;
      * "close" uses the window's close box).
      */
-    Result handleDialog(final Map<String, String> p) throws Exception {
+    public Result handleDialog(final Map<String, String> p) throws Exception {
         final String button = Text.isBlank(p.get("button")) ? null : p.get("button");
         final String text = p.get("text");
         final String path = Text.isBlank(p.get("path")) ? null : p.get("path");
@@ -657,10 +581,10 @@ final class Actions {
         final String ref = p.get("ref");
         final StringBuilder waited = new StringBuilder();
         final Window dialog = whenUsable(p, waited, new Callable<Window>() {
-            public Window call() {
+            public Window call() throws Exception {
                 Window w;
                 if (!Text.isBlank(ref)) {
-                    w = Keys.windowOf(locators.now(ref.trim()));
+                    w = Keys.windowOf((Component) locators.now(ref.trim()));
                     if (w == null) {
                         throw new IllegalArgumentException("Unknown or disposed ref " + ref + "; take a new snapshot");
                     }
@@ -796,59 +720,11 @@ final class Actions {
     }
 
     /**
-     * Runs an action; with the parameter dialog=<button>, a modal dialog that the action opens
-     * (within a few seconds) is answered with that button, and its message is reported.
-     */
-    Result answering(Map<String, String> p, Callable<Result> action) throws Exception {
-        final String answer = p.get("dialog");
-        if (Text.isBlank(answer)) {
-            return action.call();
-        }
-        Callable<Dialog> modal = new Callable<Dialog>() {
-            public Dialog call() {
-                return SnapshotBuilder.activeModalDialog();
-            }
-        };
-        final Dialog before = Edt.call(modal, CHECK_TIMEOUT_MS);
-        Result result = action.call();
-        if (result.failed || !result.settled) {
-            return result;
-        }
-        try {
-            return answer(result, answer, before, modal);
-        } catch (Exception e) {
-            // the action itself happened: say so, so that it is not repeated
-            return new Result(result.message + "\nThe dialog could not be answered: " + e.getMessage(), true, true);
-        }
-    }
-
-    private Result answer(Result result, String answer, Dialog before, Callable<Dialog> modal) throws Exception {
-        long deadline = System.currentTimeMillis() + DIALOG_WAIT_MS;
-        Dialog opened;
-        while (true) {
-            opened = Edt.call(modal, CHECK_TIMEOUT_MS);
-            if (opened != null && opened != before) {
-                break;
-            }
-            if (System.currentTimeMillis() > deadline) {
-                return new Result(result.message + "\nNo dialog opened within " + DIALOG_WAIT_MS
-                        + " ms, so nothing was answered with " + Text.quote(answer) + ".", true, true);
-            }
-            sleep(POLL_MS);
-        }
-        Map<String, String> reply = new java.util.HashMap<String, String>();
-        reply.put("ref", refs.refFor(opened));
-        reply.put("button", answer);
-        Result answered = handleDialog(reply);
-        return new Result(result.message + "\n" + answered.message, answered.settled, answered.failed);
-    }
-
-    /**
      * Opens a menu path such as "File > Export > PDF" in the menu bar (or, with context=true, in
      * the context menu of ref, opened by a right-click) level by level and clicks the last item.
      */
-    Result selectMenu(Map<String, String> p) throws Exception {
-        String[] parts = Menus.parts(p.get("path") == null ? "" : p.get("path"));
+    public Result selectMenu(Map<String, String> p) throws Exception {
+        String[] parts = MenuPaths.parts(p.get("path") == null ? "" : p.get("path"));
         Component c = Text.isBlank(p.get("ref")) ? null : resolve(p);
         boolean context = "true".equalsIgnoreCase(p.get("context"));
         StringBuilder waited = new StringBuilder();
@@ -966,18 +842,6 @@ final class Actions {
         return null;
     }
 
-    private static String join(String[] parts) {
-        return join(parts, parts.length);
-    }
-
-    private static String join(String[] parts, int count) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < count; i++) {
-            sb.append(i > 0 ? " > " : "").append(parts[i]);
-        }
-        return sb.toString();
-    }
-
     /** header=true on a table clicks its column header (e.g. to sort) instead of a cell. */
     private static Component header(Component c, Map<String, String> p) {
         return header(c, p.get("header"));
@@ -994,7 +858,7 @@ final class Actions {
     }
 
     /** Expands (or collapses) a tree node given by its path; ancestors are expanded on the way. */
-    Result expand(final Map<String, String> p) throws Exception {
+    public Result expand(final Map<String, String> p) throws Exception {
         final Component c = resolve(p);
         final String value = p.get("path");
         if (Text.isBlank(value)) {
@@ -1171,7 +1035,7 @@ final class Actions {
     }
 
     /** Presses keys (e.g. "Enter", "Ctrl+S", "Tab Tab") in the focused component, or in ref after focusing it. */
-    Result pressKey(final Map<String, String> p) throws Exception {
+    public Result pressKey(final Map<String, String> p) throws Exception {
         final List<Keys.Stroke> strokes = Keys.parse(p.get("key"));
         final Component c = Text.isBlank(p.get("ref")) ? null : resolve(p);
         final StringBuilder waited = new StringBuilder();
@@ -1295,15 +1159,8 @@ final class Actions {
 
     // ---------------------------------------------------------------------------------
 
-    /** A step decided that the action cannot go on; its message ends the result. */
-    static final class Stopped extends RuntimeException {
-        Stopped(String message) {
-            super(message);
-        }
-    }
-
     /** Runs an action on the EDT without blocking on modal dialogs, then waits for the UI to settle. */
-    static Result perform(String description, Runnable action) {
+    public static Result perform(String description, Runnable action) {
         List<Runnable> steps = new ArrayList<Runnable>();
         steps.add(action);
         return perform(description, steps);
@@ -1385,61 +1242,12 @@ final class Actions {
         if (Text.isBlank(ref)) {
             throw new IllegalArgumentException("Missing parameter: ref");
         }
-        return locators.resolve(ref.trim(), p);
+        return (Component) locators.resolve(ref.trim(), p);
     }
 
-    /** The component cannot take input yet; the action waits and checks again. */
-    static final class NotReady extends IllegalArgumentException {
-        /** What to do if it stays this way, added to the error after the wait. */
-        final String hint;
-
-        NotReady(String message) {
-            this(message, "");
-        }
-
-        NotReady(String message, String hint) {
-            super(message);
-            this.hint = hint;
-        }
-    }
-
-    /**
-     * Runs the check on the EDT until it no longer throws {@link NotReady} or the wait times out.
-     * Other exceptions (wrong component type, bad index) fail at once. When the action had to wait,
-     * {@code waited} receives a note for the result.
-     */
+    /** {@link Waiting#whenUsable} with the check run on the EDT. */
     static <T> T whenUsable(Map<String, String> p, StringBuilder waited, Callable<T> check) throws Exception {
-        long timeout = Math.max(0, intParam(p, "timeoutMs", (int) DEFAULT_WAIT_MS));
-        long start = System.currentTimeMillis();
-        String firstReason = null;
-        while (true) {
-            try {
-                T result = Edt.call(check, CHECK_TIMEOUT_MS);
-                if (firstReason != null) {
-                    waited.append("Waited ").append(System.currentTimeMillis() - start).append(" ms (")
-                            .append(firstReason).append("). ");
-                }
-                return result;
-            } catch (Exception e) {
-                if (!(e instanceof NotReady) && !(e instanceof Edt.BusyException)) {
-                    throw e;
-                }
-                if (firstReason == null) {
-                    firstReason = e instanceof NotReady ? e.getMessage() : "the UI thread was busy";
-                }
-                long elapsed = System.currentTimeMillis() - start;
-                if (elapsed >= timeout) {
-                    if (e instanceof Edt.BusyException) {
-                        throw e;
-                    }
-                    String reason = e.getMessage();
-                    throw new IllegalArgumentException(Character.toUpperCase(reason.charAt(0)) + reason.substring(1)
-                            + " (still after waiting " + elapsed + " ms)"
-                            + ((NotReady) e).hint);
-                }
-                sleep(Math.min(POLL_MS, timeout - elapsed));
-            }
-        }
+        return Waiting.whenUsable(Edt.UI, p, waited, check);
     }
 
     /** Must be called on the EDT. */
@@ -1696,59 +1504,5 @@ final class Actions {
         }
         String type = cls.getSimpleName().length() > 0 ? cls.getSimpleName() : cls.getName();
         return type + (Text.isBlank(text) ? "" : " " + Text.quote(Text.plain(text), 60));
-    }
-
-    private static int pick(List<String> items, String value, Integer index) {
-        if (index != null) {
-            checkIndex(index, items.size(), "index");
-            return index;
-        }
-        for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).equals(value)) {
-                return i;
-            }
-        }
-        for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).trim().equalsIgnoreCase(value.trim())) {
-                return i;
-            }
-        }
-        for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).toLowerCase().contains(value.trim().toLowerCase())) {
-                return i;
-            }
-        }
-        throw new IllegalArgumentException("No option matching " + Text.quote(value) + "; options: " + items);
-    }
-
-    static void checkIndex(int i, int size, String what) {
-        if (i < 0 || i >= size) {
-            throw new IllegalArgumentException(what + " " + i + " out of range (0.." + (size - 1) + ")");
-        }
-    }
-
-    private static int intParam(Map<String, String> p, String key, int def) {
-        Integer v = optInt(p, key);
-        return v == null ? def : v;
-    }
-
-    static Integer optInt(Map<String, String> p, String key) {
-        String v = p.get(key);
-        if (Text.isBlank(v)) {
-            return null;
-        }
-        try {
-            return Integer.valueOf(v.trim());
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Parameter " + key + " must be a number: " + v);
-        }
-    }
-
-    private static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

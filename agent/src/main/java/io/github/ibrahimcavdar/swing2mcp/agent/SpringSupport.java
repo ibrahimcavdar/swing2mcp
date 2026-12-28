@@ -1,12 +1,5 @@
 package io.github.ibrahimcavdar.swing2mcp.agent;
 
-import javax.swing.JComponent;
-import javax.swing.JFrame;
-import javax.swing.JTabbedPane;
-import javax.swing.SwingUtilities;
-import java.awt.Component;
-import java.awt.Container;
-import java.awt.Window;
 import java.lang.instrument.Instrumentation;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
@@ -32,6 +25,7 @@ import java.util.concurrent.Callable;
  *
  * Search order: static fields of application classes (the classic "SpringContext holder"),
  * JVM shutdown hooks (registerShutdownHook), then the object graph behind the visible windows.
+ * What a window or panel bean is, and how to show it, is up to the toolkits.
  */
 final class SpringSupport {
 
@@ -43,12 +37,14 @@ final class SpringSupport {
     private static final int MAX_GRAPH_DEPTH = 10;
 
     private final Instrumentation inst;
+    private final Toolkits toolkits;
     private WeakReference<Object> found = new WeakReference<Object>(null);
     private String foundVia;
     private boolean javaBaseOpened;
 
-    SpringSupport(Instrumentation inst) {
+    SpringSupport(Instrumentation inst, Toolkits toolkits) {
         this.inst = inst;
+        this.toolkits = toolkits;
     }
 
     // ---------------------------------------------------------------- endpoints
@@ -73,9 +69,10 @@ final class SpringSupport {
             boolean prototype = Boolean.TRUE.equals(call(factory, BEAN_FACTORY, "isPrototype", new Class<?>[]{String.class}, name));
             StringBuilder line = new StringBuilder("  ").append(name).append(" : ").append(typeName)
                     .append(prototype ? " (prototype)" : " (singleton)");
-            if (type != null && Component.class.isAssignableFrom(type)) {
-                line.append(" ").append(swingKind(type));
-                if (!prototype && isOnScreen(factory, name)) {
+            Toolkit toolkit = type == null ? null : toolkits.forClass(type);
+            if (toolkit != null) {
+                line.append(" ").append(toolkit.beanKind(type));
+                if (!prototype && isOnScreen(toolkit, factory, name)) {
                     line.append(" [on screen]");
                 }
                 ui.add(line.toString());
@@ -96,7 +93,7 @@ final class SpringSupport {
     }
 
     /** Shows a window bean, or a panel bean in a new frame, without navigating the UI. */
-    Actions.Result open(final String name) throws Exception {
+    Result open(final String name) throws Exception {
         if (Text.isBlank(name)) {
             throw new IllegalArgumentException("Missing parameter: name");
         }
@@ -106,77 +103,16 @@ final class SpringSupport {
             throw new IllegalArgumentException("No bean named " + Text.quote(name) + "; see spring_beans");
         }
         Class<?> type = beanType(factory, name);
-        if (type == null || !Component.class.isAssignableFrom(type)) {
-            throw new IllegalArgumentException(Text.quote(name) + " is not a Swing window or panel ("
+        Toolkit toolkit = type == null ? null : toolkits.forClass(type);
+        if (toolkit == null) {
+            throw new IllegalArgumentException(Text.quote(name) + " is not a " + toolkits.beanWords() + " ("
                     + (type == null ? "unknown type" : type.getName()) + ")");
         }
-        java.awt.Dialog modal = Edt.call(new Callable<java.awt.Dialog>() {
-            public java.awt.Dialog call() {
-                return SnapshotBuilder.activeModalDialog();
-            }
-        }, 3000);
-        if (modal != null) {
-            throw new IllegalArgumentException("Blocked by modal dialog " + Text.quote(modal.getTitle()) + "; close it first");
-        }
-        final String[] outcome = new String[1];
-        final String description = "Opened Spring bean " + Text.quote(name);
-        Actions.Result result = Actions.perform(description, new Runnable() {
-            public void run() {
-                try {
-                    outcome[0] = show(call(factory, BEAN_FACTORY, "getBean", new Class<?>[]{String.class}, name), name);
-                } catch (RuntimeException e) {
-                    throw e;
-                } catch (Exception e) {
-                    throw new IllegalStateException(e);
-                }
+        return toolkit.openBean(name, new Callable<Object>() {
+            public Object call() throws Exception {
+                return SpringSupport.call(factory, BEAN_FACTORY, "getBean", new Class<?>[]{String.class}, name);
             }
         });
-        // A modal window bean is still "opening" (nested loop) when perform returns, so outcome may be unset.
-        return outcome[0] == null ? result
-                : new Actions.Result(outcome[0] + result.message.substring(description.length()), result.settled);
-    }
-
-    /** Runs on the EDT. Returns what was done, for the reply. */
-    private static String show(Object bean, String name) {
-        if (bean instanceof Window) {
-            Window window = (Window) bean;
-            if (window.isShowing()) {
-                window.toFront();
-                return "Bean " + Text.quote(name) + " was already open; brought it to front";
-            }
-            if (window.getWidth() == 0) {
-                window.pack();
-            }
-            window.setLocationRelativeTo(null);
-            window.setVisible(true); // a modal dialog keeps the EDT in a nested loop; that is fine
-            return "Opened window bean " + Text.quote(name);
-        }
-        Component component = (Component) bean;
-        if (component.isShowing()) {
-            Window window = SwingUtilities.getWindowAncestor(component);
-            if (window != null) {
-                window.toFront();
-            }
-            return "Bean " + Text.quote(name) + " is already on screen";
-        }
-        if (component.getParent() != null) {
-            // Already part of the UI but hidden, e.g. in another tab: select that tab.
-            for (Component c = component; c.getParent() != null; c = c.getParent()) {
-                if (c.getParent() instanceof JTabbedPane) {
-                    JTabbedPane tabs = (JTabbedPane) c.getParent();
-                    tabs.setSelectedComponent(c);
-                    return "Bean " + Text.quote(name) + " was in a hidden tab; selected it";
-                }
-            }
-            return "Bean " + Text.quote(name) + " is part of a screen that is not visible; it was not moved";
-        }
-        JFrame frame = new JFrame("swing2mcp: " + name);
-        frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-        frame.getContentPane().add(component);
-        frame.pack();
-        frame.setLocationRelativeTo(null);
-        frame.setVisible(true);
-        return "Opened panel bean " + Text.quote(name) + " in a new frame " + Text.quote(frame.getTitle());
     }
 
     // ---------------------------------------------------------------- locating the context
@@ -204,12 +140,22 @@ final class SpringSupport {
         if (context == null) {
             context = fromShutdownHooks();
         }
-        if (context == null) {
-            context = Edt.call(new Callable<Object>() {
-                public Object call() {
-                    return fromWindows();
+        List<Toolkit> present = toolkits.active();
+        for (final Toolkit toolkit : present) {
+            if (context == null) {
+                try {
+                    context = toolkit.call(new Callable<Object>() {
+                        public Object call() {
+                            return fromWindows(toolkit);
+                        }
+                    }, 5000);
+                } catch (Exception e) {
+                    if (present.size() == 1) {
+                        throw e;
+                    }
+                    toolkits.failed(toolkit, e);
                 }
-            }, 5000);
+            }
         }
         if (context != null) {
             found = new WeakReference<Object>(context);
@@ -221,7 +167,7 @@ final class SpringSupport {
         Object factoryOnly = null;
         for (Class<?> type : inst.getAllLoadedClasses()) {
             String name = type.getName();
-            if (Naming.isJdkClass(type) || name.startsWith("org.springframework.")
+            if (ClassInfo.isJdkClass(type) || name.startsWith("org.springframework.")
                     || name.startsWith("io.github.ibrahimcavdar.swing2mcp.") || type.isArray()) {
                 continue;
             }
@@ -323,11 +269,11 @@ final class SpringSupport {
         return null;
     }
 
-    /** Breadth-first walk over application objects reachable from the visible windows. Runs on the EDT. */
-    private Object fromWindows() {
+    /** Breadth-first walk over application objects reachable from a toolkit's windows. Runs on its UI thread. */
+    private Object fromWindows(Toolkit toolkit) {
         Deque<Object[]> queue = new ArrayDeque<Object[]>();
         Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
-        for (Window window : Window.getWindows()) {
+        for (Object window : toolkit.searchRoots()) {
             queue.add(new Object[]{window, 0});
         }
         Object factoryOnly = null;
@@ -350,10 +296,8 @@ final class SpringSupport {
             if (depth >= MAX_GRAPH_DEPTH) {
                 continue;
             }
-            if (object instanceof Container) {
-                for (Component child : ((Container) object).getComponents()) {
-                    queue.add(new Object[]{child, depth + 1});
-                }
+            for (Object child : toolkit.searchChildren(object)) {
+                queue.add(new Object[]{child, depth + 1});
             }
             if (type.isArray() && !type.getComponentType().isPrimitive()) {
                 Object[] items = (Object[]) object;
@@ -362,7 +306,7 @@ final class SpringSupport {
                 }
                 continue;
             }
-            for (Class<?> k = type; k != null && !Naming.isJdkClass(k); k = k.getSuperclass()) {
+            for (Class<?> k = type; k != null && !toolkit.isPlatformClass(k); k = k.getSuperclass()) {
                 for (Field field : k.getDeclaredFields()) {
                     if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
                         continue;
@@ -423,13 +367,13 @@ final class SpringSupport {
         }
     }
 
-    private static boolean isOnScreen(Object factory, String name) {
+    private static boolean isOnScreen(Toolkit toolkit, Object factory, String name) {
         try {
             if (!Boolean.TRUE.equals(call(factory, SINGLETON_REGISTRY, "containsSingleton", new Class<?>[]{String.class}, name))) {
                 return false; // not created yet; do not create it just to look
             }
             Object bean = call(factory, BEAN_FACTORY, "getBean", new Class<?>[]{String.class}, name);
-            return bean instanceof Component && ((Component) bean).isShowing();
+            return toolkit.isShowing(bean);
         } catch (Exception e) {
             return false;
         }
@@ -468,16 +412,6 @@ final class SpringSupport {
             }
         }
         return findType(type.getSuperclass(), name);
-    }
-
-    private static String swingKind(Class<?> type) {
-        if (java.awt.Dialog.class.isAssignableFrom(type)) {
-            return "window:dialog";
-        }
-        if (Window.class.isAssignableFrom(type)) {
-            return "window";
-        }
-        return JComponent.class.isAssignableFrom(type) ? "panel" : "component";
     }
 
     /** Simple class name without CGLIB/proxy suffixes. */

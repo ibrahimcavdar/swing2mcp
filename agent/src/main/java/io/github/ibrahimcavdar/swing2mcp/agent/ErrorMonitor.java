@@ -1,6 +1,5 @@
 package io.github.ibrahimcavdar.swing2mcp.agent;
 
-import java.awt.EventQueue;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,7 +13,7 @@ import java.util.List;
  * runs before each request and wraps a newly installed handler, and a handler set directly on the
  * UI thread as well.
  */
-final class ErrorMonitor {
+public final class ErrorMonitor {
 
     private static final int MAX_KEPT = 20;
     private static final int MAX_FRAMES = 6;
@@ -27,7 +26,7 @@ final class ErrorMonitor {
     private ErrorMonitor() {
     }
 
-    static ErrorMonitor get() {
+    public static ErrorMonitor get() {
         return INSTANCE;
     }
 
@@ -54,26 +53,28 @@ final class ErrorMonitor {
         }
     }
 
-    /** Makes sure our recorder sees uncaught exceptions; cheap enough to call before every request. */
+    /**
+     * Makes sure our recorder sees uncaught exceptions; cheap enough to call before every request. A handler
+     * set on a UI thread itself would bypass this one: see {@link #checkCurrentThread}.
+     */
     void check() {
         Thread.UncaughtExceptionHandler current = Thread.getDefaultUncaughtExceptionHandler();
         if (!(current instanceof Recorder)) {
             Thread.setDefaultUncaughtExceptionHandler(new Recorder(current));
         }
-        // A handler set on the UI thread itself would bypass the default handler.
-        EventQueue.invokeLater(new Runnable() {
-            public void run() {
-                Thread edt = Thread.currentThread();
-                Thread.UncaughtExceptionHandler own = edt.getUncaughtExceptionHandler();
-                if (own != edt.getThreadGroup() && !(own instanceof Recorder)) {
-                    edt.setUncaughtExceptionHandler(new Recorder(own));
-                }
-            }
-        });
+    }
+
+    /** As {@link #check}, for the handler of the calling thread; a toolkit runs it on its UI thread. */
+    public void checkCurrentThread() {
+        Thread thread = Thread.currentThread();
+        Thread.UncaughtExceptionHandler own = thread.getUncaughtExceptionHandler();
+        if (own != thread.getThreadGroup() && !(own instanceof Recorder)) {
+            thread.setUncaughtExceptionHandler(new Recorder(own));
+        }
     }
 
     /** Reports an exception that an action caught itself (it would otherwise have reached the handler). */
-    void recordCaught(Throwable error) {
+    public void recordCaught(Throwable error) {
         record(Thread.currentThread(), error);
     }
 
@@ -106,7 +107,7 @@ final class ErrorMonitor {
         return sb.toString();
     }
 
-    static String describe(String where, Throwable error) {
+    public static String describe(String where, Throwable error) {
         StringBuilder sb = new StringBuilder();
         sb.append("- ").append(where).append(": ").append(error).append('\n');
         appendFrames(sb, error);

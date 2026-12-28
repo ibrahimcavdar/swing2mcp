@@ -1,5 +1,7 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.MenuPaths;
+import io.github.ibrahimcavdar.swing2mcp.agent.Text;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
@@ -12,7 +14,6 @@ import java.awt.Component;
 import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Menu paths such as "File > Open" in a menu bar or an open context menu. Menus are opened the way
@@ -22,20 +23,6 @@ import java.util.Locale;
 final class Menus {
 
     private Menus() {
-    }
-
-    static String[] parts(String path) {
-        String[] raw = path.contains(">") ? path.split(">") : path.split("/");
-        List<String> parts = new ArrayList<String>();
-        for (String part : raw) {
-            if (part.trim().length() > 0) {
-                parts.add(part.trim());
-            }
-        }
-        if (parts.isEmpty()) {
-            throw new IllegalArgumentException("Missing parameter: path (e.g. \"File > Open\")");
-        }
-        return parts.toArray(new String[0]);
     }
 
     /** The menu bar for a component (its innermost root pane with one) or for the key window. */
@@ -63,33 +50,14 @@ final class Menus {
         return item.getText() == null ? "" : Text.plain(item.getText());
     }
 
-    private static String loose(String s) {
-        String t = s.trim().toLowerCase(Locale.ROOT);
-        while (t.endsWith(".") || t.endsWith("…")) {
-            t = t.substring(0, t.length() - 1).trim();
-        }
-        return t;
-    }
-
     /** The item with this text among the children (exact, then ignoring case and trailing dots). */
     static JMenuItem child(MenuElement parent, String name, String path) {
         List<JMenuItem> items = items(parent);
-        for (JMenuItem item : items) {
-            if (text(item).equals(name)) {
-                return item;
-            }
-        }
-        for (JMenuItem item : items) {
-            if (loose(text(item)).equals(loose(name))) {
-                return item;
-            }
-        }
         List<String> names = new ArrayList<String>();
         for (JMenuItem item : items) {
             names.add(text(item));
         }
-        throw new IllegalArgumentException("No menu item " + Text.quote(name) + " in " + Text.quote(path)
-                + "; items there: " + names);
+        return items.get(MenuPaths.find(names, name, path));
     }
 
     /** Visible menu items of a menu bar, a menu (its popup) or a popup menu. */

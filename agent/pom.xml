@@ -19,6 +19,20 @@
 
   <build>
     <finalName>swing2mcp-agent</finalName>
+    <pluginManagement>
+      <plugins>
+        <!-- The classes are public only so that the agent's packages can see each other: no API to document -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-javadoc-plugin</artifactId>
+          <configuration>
+            <sourceFileIncludes>
+              <sourceFileInclude>**/AgentMain.java</sourceFileInclude>
+            </sourceFileIncludes>
+          </configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

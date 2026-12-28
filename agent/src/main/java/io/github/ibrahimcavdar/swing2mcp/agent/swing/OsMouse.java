@@ -1,5 +1,7 @@
-package io.github.ibrahimcavdar.swing2mcp.agent;
+package io.github.ibrahimcavdar.swing2mcp.agent.swing;
 
+import io.github.ibrahimcavdar.swing2mcp.agent.Result;
+import io.github.ibrahimcavdar.swing2mcp.agent.Args;
 import java.awt.AWTEvent;
 import java.awt.Component;
 import java.awt.KeyboardFocusManager;
@@ -35,12 +37,12 @@ final class OsMouse {
     private OsMouse() {
     }
 
-    static Actions.Result drag(final Component source, final Actions.Spot from, final Component target,
+    static Result drag(final Component source, final Actions.Spot from, final Component target,
                                final Actions.Spot to, Map<String, String> p, String description) throws Exception {
         final int button = Actions.button(p.get("button"));
         final int modifiers = Keys.modifiers(p.get("modifiers"));
-        Integer stepsParam = Actions.optInt(p, "steps");
-        Integer durationParam = Actions.optInt(p, "durationMs");
+        Integer stepsParam = Args.optInt(p, "steps");
+        Integer durationParam = Args.optInt(p, "durationMs");
         Window window = Edt.call(new Callable<Window>() {
             public Window call() {
                 return Keys.windowOf(source);

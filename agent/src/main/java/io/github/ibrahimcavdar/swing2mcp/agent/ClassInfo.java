@@ -17,7 +17,7 @@ import java.util.Set;
  * so a method whose code did not change keeps its hash even when edits elsewhere in the file
  * renumber the constant pool. Line numbers and debug tables are ignored on purpose.
  */
-final class ClassInfo {
+public final class ClassInfo {
 
     static final class MethodInfo {
         final long hash;
@@ -31,6 +31,13 @@ final class ClassInfo {
             this.calls = calls;
             this.news = news;
         }
+    }
+
+    /** Whether a class is the JDK's own, not the application's. */
+    public static boolean isJdkClass(Class<?> type) {
+        String name = type.getName();
+        return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("sun.")
+                || name.startsWith("com.sun.") || name.startsWith("jdk.") || name.startsWith("apple.");
     }
 
     final String name;
