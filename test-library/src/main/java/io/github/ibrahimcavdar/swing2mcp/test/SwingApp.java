@@ -8,16 +8,13 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * A running Swing application in a test. Works with any test framework: a step that cannot be done, or a
+ * A running Swing or JavaFX application in a test. Works with any test framework: a step that cannot be done, or a
  * check that does not hold, throws an {@link AssertionError}.
  *
  * <pre>
@@ -30,7 +27,7 @@ import java.util.Map;
  * </pre>
  *
  * The application is not changed and runs in a process of its own, started with the swing2mcp agent,
- * which this library talks to on the local machine. No MCP and no AI tool is involved. Swing needs a
+ * which this library talks to on the local machine. No MCP and no AI tool is involved. It needs a
  * display, so on a build server without one the tests run under a virtual display (on Linux:
  * {@code xvfb-run}).
  */
@@ -50,22 +47,16 @@ public final class SwingApp extends Scope implements AutoCloseable {
 
     /**
      * Starts the application from its main class, in a process of its own, with the Java and the class
-     * path that run the tests. {@link #close()} ends it.
+     * path that run the tests. {@link #close()} ends it. The main class of a JavaFX application may be the one
+     * that extends {@code Application}.
      */
     public static SwingApp launch(Class<?> mainClass, String... arguments) {
-        return launch(mainClass.getName(), arguments);
+        return start(Launch.command(mainClass.getName(), mainClass, arguments), null, null);
     }
 
     /** As {@link #launch(Class, String...)}, for a main class the tests do not compile against. */
     public static SwingApp launch(String mainClassName, String... arguments) {
-        List<String> program = new ArrayList<String>();
-        program.add(Paths.get(System.getProperty("java.home"), "bin", Processes.isWindows() ? "java.exe" : "java")
-                .toString());
-        program.add("-cp");
-        program.add(System.getProperty("java.class.path"));
-        program.add(mainClassName);
-        program.addAll(Arrays.asList(arguments));
-        return start(program, null, null);
+        return start(Launch.command(mainClassName, null, arguments), null, null);
     }
 
     /**
