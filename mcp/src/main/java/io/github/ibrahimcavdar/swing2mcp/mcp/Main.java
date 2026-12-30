@@ -38,7 +38,7 @@ public final class Main {
     private static final List<String> PROTOCOLS = Arrays.asList("2025-06-18", "2025-03-26", "2024-11-05");
 
     private static final String INSTRUCTIONS =
-            "swing2mcp lets you see and operate Java Swing desktop applications.\n"
+            "swing2mcp lets you see and operate Java Swing and JavaFX desktop applications.\n"
             + "Typical flow: launch_app (or list_apps/connect_app for one already running) -> wait_for -> "
             + "snapshot -> click / type_text / select_option using [ref=eN] values from the snapshot. "
             + "Actions return the updated snapshot. A modal dialog blocks other windows until it is closed. "

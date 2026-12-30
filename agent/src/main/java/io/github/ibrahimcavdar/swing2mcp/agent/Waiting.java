@@ -42,6 +42,24 @@ public final class Waiting {
         }
     }
 
+    /** While a request waited, another toolkit came into use: it has to start again, with that one as well. */
+    static final class Restart extends RuntimeException {
+        Restart() {
+            super("another UI toolkit came into use");
+        }
+    }
+
+    /** Asked by a request's first wait only: once a component was found, input may have been sent. */
+    private static final ThreadLocal<Callable<Boolean>> RESTART = new ThreadLocal<Callable<Boolean>>();
+
+    static void restartWhen(Callable<Boolean> changed) {
+        if (changed == null) {
+            RESTART.remove();
+        } else {
+            RESTART.set(changed);
+        }
+    }
+
     /** The component cannot take input yet; the action waits and checks again. */
     public static final class NotReady extends IllegalArgumentException {
         /** What to do if it stays this way, added to the error after the wait. */
@@ -69,6 +87,7 @@ public final class Waiting {
         while (true) {
             try {
                 T result = ui.call(check, CHECK_TIMEOUT_MS);
+                RESTART.remove();
                 if (firstReason != null) {
                     waited.append("Waited ").append(System.currentTimeMillis() - start).append(" ms (")
                             .append(firstReason).append("). ");
@@ -90,6 +109,10 @@ public final class Waiting {
                     throw new IllegalArgumentException(Character.toUpperCase(reason.charAt(0)) + reason.substring(1)
                             + " (still after waiting " + elapsed + " ms)"
                             + ((NotReady) e).hint);
+                }
+                Callable<Boolean> changed = RESTART.get();
+                if (changed != null && changed.call()) {
+                    throw new Restart();
                 }
                 sleep(Math.min(POLL_MS, timeout - elapsed));
             }

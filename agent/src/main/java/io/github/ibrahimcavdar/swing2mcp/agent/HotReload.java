@@ -71,12 +71,17 @@ final class HotReload {
     /** File hash of a class file whose relation to the loaded class is not known. */
     private static final long UNKNOWN = Long.MIN_VALUE;
 
+    /** What tells that the application uses JavaFX, by name: the core must not touch the class itself. */
+    private static final String FX_NODE = "javafx.scene.Node";
+
     private final Instrumentation inst;
     private final RefRegistry refs;
     private final Toolkits toolkits;
     private final long jvmStart = Jvm.startTime();
     private final Map<String, Baseline> baseline = new HashMap<String, Baseline>();
     private final Set<File> scannedDirs = new HashSet<File>();
+    /** Files besides classes that JavaFX screens are made from, with the hash they had. */
+    private final Map<File, Long> screenFiles = new HashMap<File, Long>();
     private final Thread initialScan;
 
     HotReload(Instrumentation inst, RefRegistry refs, Toolkits toolkits) {
@@ -134,8 +139,10 @@ final class HotReload {
 
         List<Change> changes = new ArrayList<Change>();
         int notLoaded = 0;
+        Map<String, List<Class<?>>> loaded;
+        String filesNote;
         synchronized (this) {
-            Map<String, List<Class<?>>> loaded = loadedClasses();
+            loaded = loadedClasses();
             Set<File> classpathDirs = new HashSet<File>(classDirectories());
             OriginalBytes originals = new OriginalBytes(jvmStart);
             try {
@@ -147,6 +154,9 @@ final class HotReload {
                     }
                     for (File file : classFiles(dir)) {
                         String name = className(dir, file);
+                        if (isToolkitClass(name)) {
+                            continue;
+                        }
                         byte[] bytes = read(file);
                         long hash = crc(bytes);
                         Baseline before = baseline.get(name);
@@ -185,10 +195,11 @@ final class HotReload {
             } finally {
                 originals.close();
             }
+            filesNote = loaded.containsKey(FX_NODE) ? changedScreenFiles(dirs, classpathDirs) : "";
             if (changes.isEmpty()) {
                 return new Result("No changed classes to reload in " + dirs
                         + (notLoaded > 0 ? " (" + notLoaded + " changed classes are not loaded yet; they will be used as is)" : "")
-                        + ". Did the compilation finish?", true);
+                        + (filesNote.isEmpty() ? ". Did the compilation finish?" : "." + filesNote), true);
             }
 
             List<String> structural = new ArrayList<String>();
@@ -231,7 +242,7 @@ final class HotReload {
             }
         }
 
-        final Set<Class<?>> rebuildTypes = rebuildTypes(changes, mode);
+        final Set<Class<?>> rebuildTypes = rebuildTypes(changes, mode, loaded);
         final List<String> rebuilt = new ArrayList<String>();
         StringBuilder sb = new StringBuilder("Reloaded ").append(changes.size()).append(changes.size() == 1 ? " class" : " classes")
                 .append(" into the running application:\n");
@@ -252,7 +263,7 @@ final class HotReload {
         for (Toolkit toolkit : present) {
             Set<Class<?>> types = new LinkedHashSet<Class<?>>();
             for (Class<?> type : rebuildTypes) {
-                if (present.size() == 1 || toolkit.isElementClass(type)) {
+                if (present.size() == 1 || toolkit.isElementClass(type) || toolkit == javaFxOf(type, loaded)) {
                     types.add(type);
                 }
             }
@@ -283,7 +294,7 @@ final class HotReload {
             }
         }
         // perform() may have added notes, e.g. that the UI thread is still busy
-        message.append(notes);
+        message.append(notes).append(filesNote);
         return new Result(message.toString(), settled);
     }
 
@@ -304,7 +315,7 @@ final class HotReload {
     // ------------------------------------------------------------------ deciding what to rebuild
 
     /** Component classes whose existing instances must be rebuilt. */
-    private Set<Class<?>> rebuildTypes(List<Change> changes, String mode) {
+    private Set<Class<?>> rebuildTypes(List<Change> changes, String mode, Map<String, List<Class<?>>> loaded) {
         Set<Class<?>> result = new LinkedHashSet<Class<?>>();
         if (mode.equals("none")) {
             return result;
@@ -315,9 +326,13 @@ final class HotReload {
         }
         for (Change change : changes) {
             if (toolkits.forClass(change.loaded) == null) {
+                Toolkit javaFx = javaFxOf(change.loaded, loaded);
+                if (javaFx != null && buildsScreens(change, byName, javaFx, loaded)) {
+                    result.add(change.loaded);
+                }
                 continue;
             }
-            if (mode.equals("all") || constructionChanged(change, byName)) {
+            if (mode.equals("all") || constructionChanged(change, byName, toolkits.initMethod(change.loaded))) {
                 result.add(change.loaded);
             }
         }
@@ -325,11 +340,63 @@ final class HotReload {
     }
 
     /**
+     * The toolkit of the JavaFX that a class sees, or null. JavaFX screens are mostly built by classes that are
+     * no components themselves (FXML controllers, plain classes). That toolkit gets those too, to say that what
+     * they built is still the old.
+     */
+    private Toolkit javaFxOf(Class<?> type, Map<String, List<Class<?>>> loaded) {
+        List<Class<?>> nodes = loaded.get(FX_NODE);
+        if (nodes == null) {
+            return null;
+        }
+        try {
+            Class<?> seen = Class.forName(FX_NODE, false, type.getClassLoader());
+            Toolkit toolkit = nodes.contains(seen) ? toolkits.forClass(seen) : null;
+            return toolkits.active().contains(toolkit) ? toolkit : null;
+        } catch (ClassNotFoundException e) {
+            return null;
+        } catch (LinkageError e) {
+            return null;
+        }
+    }
+
+    /** True when code that makes a screen changed in a class that is no component. */
+    private boolean buildsScreens(Change change, Map<String, Change> byName, Toolkit toolkit,
+                                  Map<String, List<Class<?>>> loaded) {
+        Method init = toolkit.initMethod(change.loaded);
+        if ((init != null || holdsElements(change.loaded, toolkit)) && constructionChanged(change, byName, init)) {
+            return true;
+        }
+        for (String method : change.changedMethods) {
+            for (String made : change.after.methods.get(method).news) {
+                List<Class<?>> types = loaded.get(made);
+                if (types != null && toolkit.isElementClass(types.get(0))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean holdsElements(Class<?> type, Toolkit toolkit) {
+        try {
+            for (Field field : type.getDeclaredFields()) {
+                if (toolkit.isElementClass(field.getType())) {
+                    return true;
+                }
+            }
+        } catch (LinkageError ignored) {
+            // a field type that is not there
+        }
+        return false;
+    }
+
+    /**
      * True when code that runs while the component is being built changed: constructors, the init
      * method, methods they call (transitively, within the class), and constructors of the classes
      * they instantiate (e.g. anonymous listeners created in initComponents).
      */
-    private boolean constructionChanged(Change change, Map<String, Change> byName) {
+    private boolean constructionChanged(Change change, Map<String, Change> byName, Method init) {
         if (change.before == null) {
             return true;
         }
@@ -339,9 +406,9 @@ final class HotReload {
                 roots.add(method);
             }
         }
-        Method init = toolkits.initMethod(change.loaded);
         if (init != null && init.getDeclaringClass() == change.loaded) {
-            roots.add(init.getName() + "()V");
+            Class<?>[] parameters = init.getParameterTypes();
+            roots.add(init.getName() + (parameters.length == 0 ? "()V" : descriptor(parameters, void.class)));
         }
         Set<String> reached = new HashSet<String>();
         List<String> queue = new ArrayList<String>(roots);
@@ -526,7 +593,13 @@ final class HotReload {
 
     // ------------------------------------------------------------------ files and classes
 
-    /** Directories of the classpath, including those listed in manifest Class-Path entries. */
+    /** Classes that are never the application's, wherever their files lie: JavaFX and the adapter for it. */
+    private static boolean isToolkitClass(String name) {
+        return name.startsWith("javafx.") || name.startsWith("com.sun.javafx.")
+                || name.startsWith(HotReload.class.getPackage().getName() + ".fx.");
+    }
+
+    /** Directories of the classpath, including those listed in manifest Class-Path entries, and of the module path. */
     static List<File> classDirectories() {
         Set<File> result = new LinkedHashSet<File>();
         for (String entry : System.getProperty("java.class.path", "").split(File.pathSeparator)) {
@@ -540,8 +613,27 @@ final class HotReload {
                 result.addAll(manifestDirectories(file));
             }
         }
+        // An entry is a module or a directory of modules (Java 9 and newer).
+        for (String entry : System.getProperty("jdk.module.path", "").split(File.pathSeparator)) {
+            File file = new File(entry).getAbsoluteFile();
+            if (entry.length() == 0 || !file.isDirectory()) {
+                continue;
+            }
+            if (new File(file, MODULE_INFO).isFile()) {
+                result.add(file);
+                continue;
+            }
+            File[] children = file.listFiles();
+            for (File child : children == null ? new File[0] : children) {
+                if (new File(child, MODULE_INFO).isFile()) {
+                    result.add(child);
+                }
+            }
+        }
         return new ArrayList<File>(result);
     }
+
+    private static final String MODULE_INFO = "module-info.class";
 
     private static List<File> manifestDirectories(File jar) {
         List<File> result = new ArrayList<File>();
@@ -597,6 +689,54 @@ final class HotReload {
                 // unreadable or not a class file
             }
         }
+        for (File file : screenFiles(dir)) {
+            try {
+                screenFiles.put(file, file.lastModified() > jvmStart ? UNKNOWN : crc(read(file)));
+            } catch (IOException ignored) {
+                // unreadable
+            }
+        }
+    }
+
+    private static List<File> screenFiles(File dir) {
+        List<File> result = new ArrayList<File>();
+        collectFiles(dir, result, ".fxml", ".css");
+        return result;
+    }
+
+    /** Which .fxml and .css files changed since the last call, as a note that they are not reloaded; "" if none. */
+    private String changedScreenFiles(List<File> dirs, Set<File> classpathDirs) {
+        List<String> open = new ArrayList<String>();
+        List<String> restart = new ArrayList<String>();
+        for (File dir : dirs) {
+            for (File file : screenFiles(dir)) {
+                try {
+                    long hash = crc(read(file));
+                    Long before = screenFiles.put(file, hash);
+                    if (before != null ? before != hash : file.lastModified() > jvmStart) {
+                        // What runs from a jar has its own copy there.
+                        (file.getName().endsWith(".fxml") && classpathDirs.contains(dir) ? open : restart)
+                                .add(file.getName());
+                    }
+                } catch (IOException ignored) {
+                    // unreadable
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        if (!open.isEmpty()) {
+            sb.append("\nChanged, but only classes are reloaded: ").append(list(open))
+                    .append(". Open the screen again to see it.");
+        }
+        if (!restart.isEmpty()) {
+            sb.append("\nChanged, but only classes are reloaded: ").append(list(restart))
+                    .append(". Restart the application to see it.");
+        }
+        return sb.toString();
+    }
+
+    private static String list(List<String> names) {
+        return names.toString().replace("[", "").replace("]", "");
     }
 
     private Map<String, List<Class<?>>> loadedClasses() {
@@ -617,21 +757,24 @@ final class HotReload {
 
     private static List<File> classFiles(File dir) {
         List<File> result = new ArrayList<File>();
-        collectClassFiles(dir, result);
+        collectFiles(dir, result, ".class");
         return result;
     }
 
-    private static void collectClassFiles(File dir, List<File> into) {
+    private static void collectFiles(File dir, List<File> into, String... endings) {
         File[] children = dir.listFiles();
         if (children == null) {
             return;
         }
         for (File child : children) {
             if (child.isDirectory()) {
-                collectClassFiles(child, into);
-            } else if (child.getName().endsWith(".class") && !child.getName().equals("module-info.class")
-                    && !child.getName().equals("package-info.class")) {
-                into.add(child);
+                collectFiles(child, into, endings);
+            } else if (!child.getName().equals(MODULE_INFO) && !child.getName().equals("package-info.class")) {
+                for (String ending : endings) {
+                    if (child.getName().endsWith(ending)) {
+                        into.add(child);
+                    }
+                }
             }
         }
     }

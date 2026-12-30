@@ -15,7 +15,19 @@
 
   <properties>
     <swing2mcp.publish.skip>false</swing2mcp.publish.skip>
+    <javafx.version>17.0.9</javafx.version>
   </properties>
+
+  <!-- Only to compile the package agent.fx, which is loaded in applications that bring JavaFX themselves.
+       Never shipped, and taken out of the published pom below: the agent has no dependencies. -->
+  <dependencies>
+    <dependency>
+      <groupId>org.openjfx</groupId>
+      <artifactId>javafx-controls</artifactId>
+      <version>${javafx.version}</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
 
   <build>
     <finalName>swing2mcp-agent</finalName>
@@ -34,6 +46,15 @@
       </plugins>
     </pluginManagement>
     <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>flatten-maven-plugin</artifactId>
+        <configuration>
+          <pomElements>
+            <dependencies>remove</dependencies>
+          </pomElements>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-resources-plugin</artifactId>

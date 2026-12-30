@@ -82,7 +82,7 @@ public final class Locators {
                 String shown = nameOf(entry.line);
                 return shown != null && pattern.matcher(shown).find();
             }
-            return name == null || sameName(name, nameOf(entry.line));
+            return name == null || sameName(name, nameOf(entry.line)) || name.equals(entry.alias);
         }
 
         @Override

@@ -15,6 +15,7 @@ public final class Outline {
     private final StringBuilder out = new StringBuilder();
     private final List<Entry> entries = new ArrayList<Entry>();
     private final List<Slot> slots = new ArrayList<Slot>();
+    private final StringBuilder leftOut = new StringBuilder();
 
     /** An object with its own line in the snapshot: what a locator can find. */
     public static final class Entry {
@@ -22,18 +23,22 @@ public final class Outline {
         public final String line;
         /** The Java field of the application that holds the object, or null. */
         public final String field;
+        /** Another spelling of the name, as in the application's source, which a locator may use as well; or null. */
+        final String alias;
         /** The entry this one is listed under (its window, group, panel...), or null for a window. */
         public final Entry parent;
         private final Outline outline;
         private final int depth;
         private int start;
 
-        private Entry(Outline outline, Object element, int depth, String line, String field, Entry parent, int start) {
+        private Entry(Outline outline, Object element, int depth, String line, String field, String alias, Entry parent,
+                      int start) {
             this.outline = outline;
             this.element = element;
             this.depth = depth;
             this.line = line;
             this.field = field;
+            this.alias = alias;
             this.parent = parent;
             this.start = start;
         }
@@ -47,12 +52,14 @@ public final class Outline {
     /** A place in the text where content of another toolkit belongs. */
     static final class Slot {
         final Object content;
+        final boolean focused;
         private final int depth;
         private final int at;
         private final Entry parent;
 
-        private Slot(Object content, int depth, int at, Entry parent) {
+        private Slot(Object content, boolean focused, int depth, int at, Entry parent) {
             this.content = content;
+            this.focused = focused;
             this.depth = depth;
             this.at = at;
             this.parent = parent;
@@ -70,15 +77,30 @@ public final class Outline {
 
     /** Records that the line about to be written with {@link #line} describes element. */
     public void entry(Object element, int depth, String line, String field) {
-        entries.add(new Entry(this, element, depth, line, field, above(depth), out.length()));
+        entry(element, depth, line, field, null);
+    }
+
+    /** As above, with another spelling of the name in the line. */
+    public void entry(Object element, int depth, String line, String field, String alias) {
+        entries.add(new Entry(this, element, depth, line, field, alias, above(depth), out.length()));
+    }
+
+    /** A line that is on screen but does not appear in the answer, which would be too long; wait_for looks here too. */
+    public void leaveOut(String text) {
+        leftOut.append("- ").append(text).append('\n');
+    }
+
+    StringBuilder leftOut() {
+        return leftOut;
     }
 
     /**
      * Content of another toolkit belongs here, listed at depth: call this after the line of the component
-     * that shows it. content is an object the other toolkit {@link Toolkit#owns owns}.
+     * that shows it; focused tells whether that one is the focus owner of its window. content is an object the
+     * other toolkit {@link Toolkit#owns owns}.
      */
-    public void slot(Object content, int depth) {
-        slots.add(new Slot(content, depth, out.length(), above(depth)));
+    public void slot(Object content, boolean focused, int depth) {
+        slots.add(new Slot(content, focused, depth, out.length(), above(depth)));
     }
 
     List<Slot> slots() {
@@ -104,6 +126,7 @@ public final class Outline {
             }
         }
         out.insert(slot.at, indented);
+        leftOut.append(content.leftOut);
         int at = 0;
         while (at < entries.size() && entries.get(at).start < slot.at) {
             at++;
@@ -115,7 +138,8 @@ public final class Outline {
         for (int i = 0; i < moved.length; i++) {
             Entry from = content.entries.get(i);
             Entry parent = from.parent == null ? slot.parent : added.get(content.entries.indexOf(from.parent));
-            added.add(new Entry(this, from.element, from.depth + slot.depth, from.line, from.field, parent, moved[i]));
+            added.add(new Entry(this, from.element, from.depth + slot.depth, from.line, from.field, from.alias, parent,
+                    moved[i]));
         }
         entries.addAll(at, added);
     }

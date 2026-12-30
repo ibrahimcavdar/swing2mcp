@@ -54,6 +54,7 @@ import java.util.concurrent.ThreadFactory;
 final class AgentServer {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
+    private static final int MAX_RESTARTS = 5;
     static final String TOKEN_HEADER = "X-Swing2mcp-Token";
     private static final long SNAPSHOT_TIMEOUT_MS = 5000;
 
@@ -70,7 +71,8 @@ final class AgentServer {
 
     private AgentServer(String token, Instrumentation inst) {
         this.token = token;
-        toolkits.add(new SwingToolkit(refs));
+        toolkits.add(new SwingToolkit(refs, toolkits));
+        toolkits.lookForJavaFx(inst);
         this.spring = new SpringSupport(inst, toolkits);
         this.hotReload = new HotReload(inst, refs, toolkits);
     }
@@ -118,71 +120,14 @@ final class AgentServer {
             // (parallel calls could otherwise type into the field another call just focused).
             Object lock = ACTIONS.contains(path) ? actionLock : new Object();
             synchronized (lock) {
-                if ("/ping".equals(path)) {
-                    text(exchange, 200, ping());
-                } else if ("/snapshot".equals(path)) {
-                    text(exchange, 200, snapshot(params) + ErrorMonitor.get().takeReport());
-                } else if ("/locate".equals(path)) {
-                    text(exchange, 200, toolkits.locate(params));
-                } else if ("/cell".equals(path)) {
-                    text(exchange, 200, cell(params));
-                } else if ("/screenshot".equals(path)) {
-                    send(exchange, 200, "image/png", screenshot(params));
-                } else if ("/click".equals(path)) {
-                    action(exchange, toolkits.answering(params, new Callable<Result>() {
-                        public Result call() throws Exception {
-                            return toolkits.forRequest(params).click(params);
-                        }
-                    }));
-                } else if ("/type".equals(path)) {
-                    action(exchange, toolkits.answering(params, new Callable<Result>() {
-                        public Result call() throws Exception {
-                            return toolkits.forRequest(params).type(params);
-                        }
-                    }));
-                } else if ("/select".equals(path)) {
-                    action(exchange, toolkits.answering(params, new Callable<Result>() {
-                        public Result call() throws Exception {
-                            return toolkits.forRequest(params).select(params);
-                        }
-                    }));
-                } else if ("/hover".equals(path)) {
-                    action(exchange, toolkits.forRequest(params).hover(params));
-                } else if ("/expand".equals(path)) {
-                    action(exchange, toolkits.forRequest(params).expand(params));
-                } else if ("/read".equals(path)) {
-                    text(exchange, 200, read(params) + ErrorMonitor.get().takeReport());
-                } else if ("/key".equals(path)) {
-                    action(exchange, toolkits.answering(params, new Callable<Result>() {
-                        public Result call() throws Exception {
-                            return toolkits.forRequest(params).pressKey(params);
-                        }
-                    }));
-                } else if ("/menu".equals(path)) {
-                    action(exchange, toolkits.answering(params, new Callable<Result>() {
-                        public Result call() throws Exception {
-                            return toolkits.forRequest(params).selectMenu(params);
-                        }
-                    }));
-                } else if ("/drag".equals(path)) {
-                    action(exchange, toolkits.answering(params, new Callable<Result>() {
-                        public Result call() throws Exception {
-                            return toolkits.forDrag(params).drag(params);
-                        }
-                    }));
-                } else if ("/dialog".equals(path)) {
-                    action(exchange, toolkits.forRequest(params).handleDialog(params));
-                } else if ("/spring/beans".equals(path)) {
-                    text(exchange, 200, spring.beans(params.get("filter")));
-                } else if ("/spring/open".equals(path)) {
-                    text(exchange, 200, afterAction(spring.open(params.get("name"))));
-                } else if ("/reload".equals(path)) {
-                    text(exchange, 200, afterAction(hotReload.reload(params)));
-                } else if ("/wait".equals(path)) {
-                    Waited waited = waitFor(params);
-                    text(exchange, waited.timedOut ? 400 : 200, waited.text + ErrorMonitor.get().takeReport());
-                } else {
-                    text(exchange, 404, "unknown endpoint " + path);
+                for (int restarts = 0; ; restarts++) {
+                    Waiting.restartWhen(restarts < MAX_RESTARTS ? toolkits.changed() : null);
+                    try {
+                        serve(exchange, path, params);
+                        break;
+                    } catch (Waiting.Restart e) {
+                        toolkits.begin();
+                    }
                 }
             }
         } catch (IllegalArgumentException e) {
@@ -192,8 +137,78 @@ final class AgentServer {
         } catch (Throwable t) {
             text(exchange, 500, t.toString());
         } finally {
+            Waiting.restartWhen(null);
             toolkits.end();
             exchange.close();
+        }
+    }
+
+    private void serve(Exchange exchange, String path, final Map<String, String> params) throws Exception {
+        if ("/ping".equals(path)) {
+            text(exchange, 200, ping());
+        } else if ("/snapshot".equals(path)) {
+            text(exchange, 200, snapshot(params) + ErrorMonitor.get().takeReport());
+        } else if ("/locate".equals(path)) {
+            text(exchange, 200, toolkits.locate(params));
+        } else if ("/cell".equals(path)) {
+            text(exchange, 200, cell(params));
+        } else if ("/screenshot".equals(path)) {
+            send(exchange, 200, "image/png", screenshot(params));
+        } else if ("/click".equals(path)) {
+            action(exchange, toolkits.answering(params, new Callable<Result>() {
+                public Result call() throws Exception {
+                    return toolkits.forRequest(params).click(params);
+                }
+            }));
+        } else if ("/type".equals(path)) {
+            action(exchange, toolkits.answering(params, new Callable<Result>() {
+                public Result call() throws Exception {
+                    return toolkits.forRequest(params).type(params);
+                }
+            }));
+        } else if ("/select".equals(path)) {
+            action(exchange, toolkits.answering(params, new Callable<Result>() {
+                public Result call() throws Exception {
+                    return toolkits.forRequest(params).select(params);
+                }
+            }));
+        } else if ("/hover".equals(path)) {
+            action(exchange, toolkits.forRequest(params).hover(params));
+        } else if ("/expand".equals(path)) {
+            action(exchange, toolkits.forRequest(params).expand(params));
+        } else if ("/read".equals(path)) {
+            text(exchange, 200, read(params) + ErrorMonitor.get().takeReport());
+        } else if ("/key".equals(path)) {
+            action(exchange, toolkits.answering(params, new Callable<Result>() {
+                public Result call() throws Exception {
+                    return toolkits.forKeys(params).pressKey(params);
+                }
+            }));
+        } else if ("/menu".equals(path)) {
+            action(exchange, toolkits.answering(params, new Callable<Result>() {
+                public Result call() throws Exception {
+                    return toolkits.forMenu(params).selectMenu(params);
+                }
+            }));
+        } else if ("/drag".equals(path)) {
+            action(exchange, toolkits.answering(params, new Callable<Result>() {
+                public Result call() throws Exception {
+                    return toolkits.forDrag(params).drag(params);
+                }
+            }));
+        } else if ("/dialog".equals(path)) {
+            action(exchange, toolkits.forRequest(params).handleDialog(params));
+        } else if ("/spring/beans".equals(path)) {
+            text(exchange, 200, spring.beans(params.get("filter")));
+        } else if ("/spring/open".equals(path)) {
+            text(exchange, 200, afterAction(spring.open(params.get("name"))));
+        } else if ("/reload".equals(path)) {
+            text(exchange, 200, afterAction(hotReload.reload(params)));
+        } else if ("/wait".equals(path)) {
+            Waited waited = waitFor(params);
+            text(exchange, waited.timedOut ? 400 : 200, waited.text + ErrorMonitor.get().takeReport());
+        } else {
+            text(exchange, 404, "unknown endpoint " + path);
         }
     }
 
@@ -285,11 +300,7 @@ final class AgentServer {
         final Toolkit toolkit = toolkits.forRequest(params);
         final String ref = params.get("ref");
         final Object given = Text.isBlank(ref) ? null : element(params);
-        BufferedImage image = toolkit.call(new Callable<BufferedImage>() {
-            public BufferedImage call() {
-                return toolkit.screenshot(given, ref);
-            }
-        }, SNAPSHOT_TIMEOUT_MS);
+        BufferedImage image = toolkits.screenshot(toolkit, given, ref);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(image, "png", out);
         return out.toByteArray();

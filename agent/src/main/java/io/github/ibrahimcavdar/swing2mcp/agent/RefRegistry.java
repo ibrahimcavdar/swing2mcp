@@ -59,26 +59,41 @@ public final class RefRegistry {
         return key == null ? null : key.get();
     }
 
+    /** For an element that now stands for something else: it gets a new ref, and the old one leads nowhere. */
+    public synchronized void forget(Object element) {
+        Key[] bucket = byIdentity.get(System.identityHashCode(element));
+        for (int i = 0; bucket != null && i < bucket.length; i++) {
+            if (bucket[i].get() == element) {
+                bucket[i].clear();
+                remove(bucket[i]);
+                return;
+            }
+        }
+    }
+
     private void purge() {
         for (Reference<?> gone; (gone = collected.poll()) != null; ) {
-            Key key = (Key) gone;
-            byRef.remove(key.ref);
-            Key[] bucket = byIdentity.get(key.hash);
-            if (bucket == null) {
-                continue;
+            remove((Key) gone);
+        }
+    }
+
+    private void remove(Key key) {
+        byRef.remove(key.ref);
+        Key[] bucket = byIdentity.get(key.hash);
+        if (bucket == null) {
+            return;
+        }
+        int kept = 0;
+        Key[] rest = new Key[bucket.length];
+        for (Key k : bucket) {
+            if (k != key) {
+                rest[kept++] = k;
             }
-            int kept = 0;
-            Key[] rest = new Key[bucket.length];
-            for (Key k : bucket) {
-                if (k != key) {
-                    rest[kept++] = k;
-                }
-            }
-            if (kept == 0) {
-                byIdentity.remove(key.hash);
-            } else {
-                byIdentity.put(key.hash, java.util.Arrays.copyOf(rest, kept));
-            }
+        }
+        if (kept == 0) {
+            byIdentity.remove(key.hash);
+        } else {
+            byIdentity.put(key.hash, java.util.Arrays.copyOf(rest, kept));
         }
     }
 }

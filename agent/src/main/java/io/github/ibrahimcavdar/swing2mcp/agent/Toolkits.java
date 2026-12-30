@@ -1,5 +1,7 @@
 package io.github.ibrahimcavdar.swing2mcp.agent;
 
+import java.awt.image.BufferedImage;
+import java.lang.instrument.Instrumentation;
 import java.lang.reflect.Method;
 import java.net.URLEncoder;
 import java.util.ArrayList;
@@ -22,7 +24,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *   <li>a request without one (press_key, screenshot, handle_dialog, select_menu) goes to the toolkit that has
  *       an open modal dialog; else the one that has the active window; else the one that shows a window; else
  *       the first. Where two are level, the one added first wins; one whose UI thread does not answer is
- *       passed over.</li>
+ *       passed over;</li>
+ *   <li>but keys and menu paths, as with one toolkit, go to the window used last, unless a modal dialog is
+ *       open.</li>
  * </ul>
  *
  * Only toolkits that are {@link Toolkit#present present} take part, and a request sees the same ones from
@@ -46,6 +50,10 @@ final class Toolkits implements Toolkit.Hosts {
     private final List<Toolkit> toolkits = new CopyOnWriteArrayList<Toolkit>();
     private final ThreadLocal<List<Toolkit>> current = new ThreadLocal<List<Toolkit>>();
     private final Set<String> failures = Collections.synchronizedSet(new HashSet<String>());
+    private volatile FxLoader javaFx;
+    /** Whose window the last action used: with content of one toolkit inside another's, the outer one. */
+    private volatile Toolkit used;
+    private volatile boolean shared;
 
     Toolkits(RefRegistry refs) {
         this.refs = refs;
@@ -53,6 +61,11 @@ final class Toolkits implements Toolkit.Hosts {
 
     void add(Toolkit toolkit) {
         toolkits.add(toolkit);
+    }
+
+    /** From now on, adds a toolkit for every copy of JavaFX that the application loads. */
+    void lookForJavaFx(Instrumentation inst) {
+        javaFx = new FxLoader(inst, refs, this);
     }
 
     /** The toolkits that take part in this thread's request. */
@@ -66,11 +79,24 @@ final class Toolkits implements Toolkit.Hosts {
         current.set(look());
     }
 
+    /** Whether other toolkits take part now than {@link #begin} found. */
+    Callable<Boolean> changed() {
+        final List<Toolkit> of = active();
+        return javaFx == null ? null : new Callable<Boolean>() {
+            public Boolean call() {
+                return !look().equals(of);
+            }
+        };
+    }
+
     void end() {
         current.remove();
     }
 
     private List<Toolkit> look() {
+        if (javaFx != null) {
+            toolkits.addAll(javaFx.look());
+        }
         List<Toolkit> found = new ArrayList<Toolkit>();
         if (toolkits.size() > 1) {
             for (Toolkit toolkit : toolkits) {
@@ -86,6 +112,7 @@ final class Toolkits implements Toolkit.Hosts {
         if (found.isEmpty()) {
             found.add(toolkits.get(0));
         }
+        shared = found.size() > 1;
         return found;
     }
 
@@ -149,11 +176,7 @@ final class Toolkits implements Toolkit.Hosts {
             for (final Toolkit toolkit : of) {
                 int rank;
                 try {
-                    rank = toolkit.call(new Callable<Integer>() {
-                        public Integer call() {
-                            return toolkit.front();
-                        }
-                    }, CHECK_TIMEOUT_MS);
+                    rank = toolkit.call(rank(toolkit), CHECK_TIMEOUT_MS);
                 } catch (Waiting.BusyException e) {
                     busy = e;
                     continue;
@@ -189,14 +212,103 @@ final class Toolkits implements Toolkit.Hosts {
         return element == null ? front(of, params) : owner(element);
     }
 
+    /** As {@link #forRequest}, for what goes to the window used last if it names no element. */
+    Toolkit forKeys(Map<String, String> params) throws Exception {
+        List<Toolkit> of = active();
+        Toolkit last = used;
+        if (of.size() == 1 || !Text.isBlank(params.get("ref")) || last == null || !of.contains(last)) {
+            return forRequest(params);
+        }
+        for (Toolkit toolkit : of) {
+            if (modal(toolkit) != null) {
+                return forRequest(params);
+            }
+        }
+        return last.call(rank(last), CHECK_TIMEOUT_MS) == Toolkit.NOTHING ? forRequest(params) : last;
+    }
+
+    /**
+     * As {@link #forKeys}; a menu bar that lies in content of another toolkit belongs to the window that shows it,
+     * so it is looked for there too. params then gets its ref.
+     */
+    Toolkit forMenu(Map<String, String> params) throws Exception {
+        Toolkit toolkit = forKeys(params);
+        try {
+            return menuOwner(toolkit, params);
+        } catch (Waiting.BusyException e) {
+            return toolkit; // which waits, and says so
+        }
+    }
+
+    private Toolkit menuOwner(final Toolkit toolkit, Map<String, String> params) throws Exception {
+        if (active().size() == 1 || !Text.isBlank(params.get("ref")) || "true".equalsIgnoreCase(params.get("context"))
+                || Text.isBlank(params.get("path"))) {
+            return toolkit;
+        }
+        final Object window = toolkit.call(new Callable<Object>() {
+            public Object call() {
+                return toolkit.keyWindow();
+            }
+        }, CHECK_TIMEOUT_MS);
+        String first = MenuPaths.parts(params.get("path"))[0];
+        List<Outline.Entry> all = everything(active());
+        // the first bar with such a menu; without one, the first bar, whose error lists its menus
+        for (int pass = 0; pass < 2; pass++) {
+            for (Outline.Entry bar : all) {
+                if ("menubar".equals(Locators.roleOf(bar.line)) && topOf(bar).element == window
+                        && (pass == 1 || hasMenu(all, bar, first))) {
+                    if (owner(bar.element) != toolkit) {
+                        params.put("ref", refs.refFor(bar.element));
+                    }
+                    return owner(bar.element);
+                }
+            }
+        }
+        return toolkit;
+    }
+
+    private static boolean hasMenu(List<Outline.Entry> all, Outline.Entry bar, String name) {
+        List<String> names = new ArrayList<String>();
+        for (Outline.Entry entry : all) {
+            if (entry.parent == bar) {
+                names.add(String.valueOf(Locators.nameOf(entry.line)));
+                if (name.equals(entry.alias)) {
+                    return true;
+                }
+            }
+        }
+        try {
+            MenuPaths.find(names, name, "");
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static Outline.Entry topOf(Outline.Entry entry) {
+        Outline.Entry top = entry;
+        while (top.parent != null) {
+            top = top.parent;
+        }
+        return top;
+    }
+
+    private static Callable<Integer> rank(final Toolkit toolkit) {
+        return new Callable<Integer>() {
+            public Integer call() {
+                return toolkit.front();
+            }
+        };
+    }
+
     /** As {@link #forRequest}; a drag from one toolkit into another cannot be done. */
     Toolkit forDrag(Map<String, String> params) throws Exception {
         Toolkit source = forRequest(params);
         if (active().size() > 1) {
             Object target = resolveInPlace(params, "toRef");
             if (target != null && owner(target) != source) {
-                throw new IllegalArgumentException("Cannot drag from one UI toolkit's window into another's; "
-                        + "drag within " + params.get("ref") + "'s window, or use what the application offers instead");
+                throw new IllegalArgumentException("Cannot drag between a Swing and a JavaFX component, also where "
+                        + "both are in one window; use what the application offers instead, e.g. a button or a menu");
             }
         }
         return source;
@@ -232,26 +344,31 @@ final class Toolkits implements Toolkit.Hosts {
         }
         return new Locators(refs, Waiting.CALLER, new Locators.Source() {
             public List<Outline.Entry> entries() throws Exception {
-                List<Outline.Entry> all = new ArrayList<Outline.Entry>();
-                for (final Toolkit toolkit : of) {
-                    // A busy one fails the search: it may hold the match, or a second one.
-                    try {
-                        Outline outline = toolkit.call(new Callable<Outline>() {
-                            public Outline call() {
-                                return toolkit.entries(null);
-                            }
-                        }, CHECK_TIMEOUT_MS);
-                        embed(outline, null, false, true, 0);
-                        all.addAll(outline.entries());
-                    } catch (Waiting.BusyException e) {
-                        throw e;
-                    } catch (Throwable e) {
-                        failed(toolkit, e);
-                    }
-                }
-                return all;
+                return everything(of);
             }
         });
+    }
+
+    /** What is on screen of several toolkits, with the content they show of each other. */
+    private List<Outline.Entry> everything(List<Toolkit> of) throws Exception {
+        List<Outline.Entry> all = new ArrayList<Outline.Entry>();
+        for (final Toolkit toolkit : of) {
+            // A busy one fails the search: it may hold the match, or a second one.
+            try {
+                Outline outline = toolkit.call(new Callable<Outline>() {
+                    public Outline call() {
+                        return toolkit.entries(null);
+                    }
+                }, CHECK_TIMEOUT_MS);
+                embed(outline, null, false, true, 0);
+                all.addAll(outline.entries());
+            } catch (Waiting.BusyException e) {
+                throw e;
+            } catch (Throwable e) {
+                failed(toolkit, e);
+            }
+        }
+        return all;
     }
 
     // ---------------------------------------------------------------- embedded content
@@ -266,6 +383,7 @@ final class Toolkits implements Toolkit.Hosts {
         List<Outline.Slot> slots = outline.slots();
         for (int i = slots.size() - 1; i >= 0; i--) {
             final Object content = slots.get(i).content;
+            final boolean focused = slots.get(i).focused;
             final Toolkit toolkit = owner(content);
             Outline part;
             try {
@@ -274,7 +392,8 @@ final class Toolkits implements Toolkit.Hosts {
                 }
                 part = toolkit.call(new Callable<Outline>() {
                     public Outline call() {
-                        return entries ? toolkit.entries(content) : toolkit.snapshot(content, maxRows, expandMenus);
+                        return entries ? toolkit.entries(content)
+                                : toolkit.snapshot(content, focused, maxRows, expandMenus);
                     }
                 }, entries ? CHECK_TIMEOUT_MS : SNAPSHOT_TIMEOUT_MS);
                 complete &= embed(part, maxRows, expandMenus, entries, nesting + 1);
@@ -304,13 +423,51 @@ final class Toolkits implements Toolkit.Hosts {
 
     public void check(final Object content, long timeoutMs) throws Exception {
         for (final Toolkit toolkit : active()) {
+            toolkit.call(new Callable<Object>() {
+                public Object call() {
+                    toolkit.checkHost(content);
+                    return null;
+                }
+            }, timeoutMs);
+        }
+    }
+
+    public boolean shared() {
+        return shared;
+    }
+
+    public String focusIn(final Object content) {
+        final Toolkit toolkit = owner(content);
+        try {
+            return toolkit.call(new Callable<String>() {
+                public String call() {
+                    return toolkit.focusIn(content);
+                }
+            }, CHECK_TIMEOUT_MS);
+        } catch (Exception e) {
+            return null; // busy, or gone meanwhile: only the words of a message
+        }
+    }
+
+    /** From a request thread: {@link Toolkit#screenshot}; what other toolkits show inside it is up to date. */
+    BufferedImage screenshot(Toolkit toolkit, Object element, String ref) throws Exception {
+        for (Toolkit other : active()) {
+            if (other != toolkit) {
+                try {
+                    other.refresh();
+                } catch (Throwable e) {
+                    failed(other, e);
+                }
+            }
+        }
+        return toolkit.screenshot(element, ref);
+    }
+
+    public void enter(Object content, int[] at, boolean focus, long timeoutMs) throws Exception {
+        for (Toolkit toolkit : active()) {
             if (!toolkit.owns(content)) {
-                toolkit.call(new Callable<Object>() {
-                    public Object call() {
-                        toolkit.checkHost(content);
-                        return null;
-                    }
-                }, timeoutMs);
+                toolkit.enterHost(content, at, focus, timeoutMs);
+                used = toolkit;
             }
         }
     }
@@ -373,7 +530,7 @@ final class Toolkits implements Toolkit.Hosts {
     /** A snapshot: the text of the answer, and what of it can be relied on. */
     static final class Snapshot {
         final String text;
-        /** The text without the notes about toolkits that did not answer. */
+        /** The text without the notes about toolkits that did not answer, with the lines that were left out of it. */
         final String listed;
         /** Whether everything on screen is listed, so that what is missing is gone. */
         final boolean complete;
@@ -414,18 +571,25 @@ final class Toolkits implements Toolkit.Hosts {
                         throw new IllegalArgumentException(windowRef + " is not a window ref");
                     }
                 }
-                return toolkit.snapshot(only, maxRows, expandMenus);
+                return toolkit.snapshot(only, true, maxRows, expandMenus);
             }
         }, SNAPSHOT_TIMEOUT_MS);
         boolean complete = embed(outline, maxRows, expandMenus, false, 0);
         String text = outline.text().toString();
-        return new Snapshot(text, text, complete);
+        return new Snapshot(unserved(text) + text, text + outline.leftOut(), complete);
+    }
+
+    /** "No windows" would be wrong while the application has JavaFX and the adapter for it failed to start. */
+    private String unserved(String text) {
+        return javaFx == null || javaFx.failure() == null || !Toolkit.NO_WINDOWS.equals(text) ? ""
+                : "NOTE: the application's JavaFX windows cannot be listed: " + javaFx.failure() + "\n";
     }
 
     /** Each toolkit's windows, one after the other; one that is busy or fails does not hide the others. */
     private Snapshot everySnapshot(List<Toolkit> of, final Integer maxRows, final boolean expandMenus)
             throws Exception {
         StringBuilder sb = new StringBuilder();
+        StringBuilder leftOut = new StringBuilder();
         StringBuilder notes = new StringBuilder();
         Waiting.BusyException busy = null;
         int answered = 0;
@@ -434,7 +598,7 @@ final class Toolkits implements Toolkit.Hosts {
             try {
                 Outline outline = toolkit.call(new Callable<Outline>() {
                     public Outline call() {
-                        return toolkit.snapshot(null, maxRows, expandMenus);
+                        return toolkit.snapshot(null, true, maxRows, expandMenus);
                     }
                 }, SNAPSHOT_TIMEOUT_MS);
                 complete &= embed(outline, maxRows, expandMenus, false, 0);
@@ -443,6 +607,7 @@ final class Toolkits implements Toolkit.Hosts {
                 if (!Toolkit.NO_WINDOWS.equals(part)) {
                     sb.append(part);
                 }
+                leftOut.append(outline.leftOut());
             } catch (Waiting.BusyException e) {
                 busy = e;
                 complete = false;
@@ -461,7 +626,7 @@ final class Toolkits implements Toolkit.Hosts {
             sb.append(Toolkit.NO_WINDOWS);
         }
         String listed = sb.toString();
-        return new Snapshot(notes + listed, listed, complete);
+        return new Snapshot(notes + listed, listed + leftOut, complete);
     }
 
     /**
@@ -507,6 +672,10 @@ final class Toolkits implements Toolkit.Hosts {
      * (within a few seconds) is answered with that button, and its message is reported.
      */
     Result answering(Map<String, String> p, Callable<Result> action) throws Exception {
+        if (active().size() > 1) {
+            Object target = resolveInPlace(p, "ref");
+            used = target == null ? used : owner(target);
+        }
         final String answer = p.get("dialog");
         if (Text.isBlank(answer)) {
             return action.call();

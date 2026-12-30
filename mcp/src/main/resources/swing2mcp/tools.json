@@ -1,7 +1,7 @@
 [
   {
     "name": "launch_app",
-    "description": "Start a Java Swing application with the swing2mcp agent injected and connect to it. `command` is a shell command line, e.g. `java -jar app.jar` or a start script; the agent is added through JAVA_TOOL_OPTIONS, so the application itself is not changed. Application output goes to a log file. Returns once the agent is up, usually before the first window: call wait_for next.",
+    "description": "Start a Java Swing or JavaFX application with the swing2mcp agent injected and connect to it. `command` is a shell command line, e.g. `java -jar app.jar` or a start script; the agent is added through JAVA_TOOL_OPTIONS, so the application itself is not changed. Application output goes to a log file. Returns once the agent is up, usually before the first window: call wait_for next.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -92,7 +92,7 @@
   },
   {
     "name": "screenshot",
-    "description": "PNG image of a window or component, painted by Swing itself (works even if the window is covered). Without ref: the modal dialog, active window or main frame.",
+    "description": "PNG image of a window or component, painted by the application itself (works even if the window is covered). Without ref: the modal dialog, active window or main frame.",
     "inputSchema": {
       "type": "object",
       "properties": {

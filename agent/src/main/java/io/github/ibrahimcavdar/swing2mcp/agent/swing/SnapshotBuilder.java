@@ -63,6 +63,8 @@ public final class SnapshotBuilder {
         /** Rows of tables and items of lists shown; trees show twice as many rows. */
         public int maxRows = 10;
         public boolean expandMenus = false;
+        /** Whether windows of another toolkit are there too, which a Swing dialog does not block. */
+        boolean shared;
     }
 
     /** Columns and characters per cell shown for a table; read_items gives the rest. */
@@ -101,7 +103,7 @@ public final class SnapshotBuilder {
         for (Window window : Window.getWindows()) {
             // the operating system's file dialog has no size here on Windows, but it is on screen
             if (window.isShowing() && (isSystemFileDialog(window) || window.getWidth() > 0 && window.getHeight() > 0)
-                    && !isFacade(window)) {
+                    && !isFacade(window) && !isInsideOther(window)) {
                 result.add(window);
             }
         }
@@ -134,6 +136,36 @@ public final class SnapshotBuilder {
     private static boolean isFacade(Window window) {
         Component[] children = window.getComponents();
         return children.length > 0 && children[0].getParent() != window;
+    }
+
+    /**
+     * The frame without a window of its own in which JavaFX keeps the content of a SwingNode. The content is
+     * listed under the SwingNode, where the user sees it.
+     */
+    static boolean isInsideOther(Component top) {
+        return isA(top, "sun.awt.LightweightFrame");
+    }
+
+    /** By name: neither the JDK's internal classes nor JavaFX can be referred to here. */
+    private static boolean isA(Object object, String className) {
+        for (Class<?> c = object == null ? null : object.getClass(); c != null; c = c.getSuperclass()) {
+            if (c.getName().equals(className)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The JavaFX scene that a JFXPanel shows; null for other components and while it has none. */
+    static Object sceneOf(Component c) {
+        if (!isA(c, "javafx.embed.swing.JFXPanel")) {
+            return null;
+        }
+        try {
+            return c.getClass().getMethod("getScene").invoke(c);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** The modal dialog that currently blocks input, if any (the most recently opened one). */
@@ -198,7 +230,8 @@ public final class SnapshotBuilder {
                         .append(SYSTEM_FILE_DIALOG).append(".\n");
             } else {
                 out.append("NOTE: modal dialog ").append(Text.quote(modal.getTitle())).append(" [ref=")
-                        .append(refs.refFor(modal)).append("] is open and blocks the other windows.\n");
+                        .append(refs.refFor(modal)).append("] is open and blocks the other ")
+                        .append(options.shared ? "Swing windows" : "windows").append(".\n");
             }
         }
         for (Window window : windows) {
@@ -226,6 +259,17 @@ public final class SnapshotBuilder {
             }
         }
         return out.toString();
+    }
+
+    /**
+     * What a SwingNode shows, with the menus and lists that are open in it; top is the frame around it. JavaFX
+     * activates that frame while the SwingNode has the keyboard, but not always if its window is not in front.
+     */
+    void inside(Window top, boolean focused) {
+        focusOwner = top.isActive() || top.isFocused() || focused && Keys.targetWindow() == top
+                ? Keys.focusOwner(top) : null;
+        naming.indexWindow(top);
+        children(top, 0);
     }
 
     private String windowHeader(Window window) {
@@ -309,6 +353,10 @@ public final class SnapshotBuilder {
         String header = containerHeader(container, custom);
         if (header != null) {
             line(depth, header);
+            Object scene = custom ? sceneOf(c) : null;
+            if (scene != null) {
+                outline.slot(scene, c == focusOwner, depth + 1);
+            }
             if (container.getComponentCount() == 0 && custom) {
                 return;
             }
@@ -349,7 +397,7 @@ public final class SnapshotBuilder {
             return "group " + Text.quote(title) + ref(c) + classSuffix(c) + fieldSuffix(c);
         }
         if (custom) {
-            if (c.getComponentCount() == 0 && c instanceof JComponent) {
+            if (c.getComponentCount() == 0 && c instanceof JComponent && sceneOf(c) == null) {
                 String text = Text.plain(customText(c));
                 if (!Text.isBlank(text)) {
                     return "custom " + className(c) + " " + Text.quote(text, 200) + ref(c) + states(c) + fieldSuffix(c);

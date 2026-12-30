@@ -31,10 +31,19 @@ public interface Toolkit extends Waiting.UiThread {
     /** For a toolkit whose content may be shown inside another one's component. */
     interface Hosts {
         /**
-         * From a request thread: throws {@link Waiting.NotReady} while the component that shows content
-         * cannot take input (disabled, hidden, covered, behind a modal dialog).
+         * From a request thread: throws {@link Waiting.NotReady} while content, or the component that shows it,
+         * cannot take input (disabled, hidden, behind a modal dialog); asks {@link Toolkit#checkHost} of all.
          */
         void check(Object content, long timeoutMs) throws Exception;
+
+        /** From a request thread, right before an action on content: {@link Toolkit#enterHost}. */
+        void enter(Object content, int[] at, boolean focus, long timeoutMs) throws Exception;
+
+        /** From a request thread: {@link Toolkit#focusIn} of the toolkit whose content it is; null if unknown. */
+        String focusIn(Object content);
+
+        /** Whether another toolkit takes part too, so that a dialog of one does not block "the other windows". */
+        boolean shared();
     }
 
     /**
@@ -67,20 +76,36 @@ public interface Toolkit extends Waiting.UiThread {
     /** On the UI thread: how much this toolkit is in front, {@link #NOTHING} to {@link #MODAL}. */
     int front();
 
+    /** On the UI thread: the window that keys and menu paths without a target go to, or null. */
+    Object keyWindow();
+
     /** On the UI thread: whether element is a window, as the snapshot's window parameter needs. */
     boolean isWindow(Object element);
 
     /**
      * On the UI thread: the snapshot of all windows (root null), of one window, or of the content of this
-     * toolkit that another one shows; maxRows null is the default.
+     * toolkit that another one shows (focused: see {@link Outline#slot}); maxRows null is the default.
      */
-    Outline snapshot(Object root, Integer maxRows, boolean expandMenus);
+    Outline snapshot(Object root, boolean focused, Integer maxRows, boolean expandMenus);
 
     /** On the UI thread: as {@link #snapshot}, with everything a locator can find, items of closed menus too. */
     Outline entries(Object root);
 
     /** On the UI thread: if a component here shows content and cannot take input, throws {@link Waiting.NotReady}. */
     void checkHost(Object content);
+
+    /**
+     * From a request thread: as {@link #checkHost}; with at, the x and y of a point of the
+     * content in the component, that point is also scrolled into view and must not be covered. With focus, the component
+     * then has the keyboard focus, as if the user had clicked the content; an error if it cannot get it.
+     */
+    void enterHost(Object content, int[] at, boolean focus, long timeoutMs) throws Exception;
+
+    /** On the UI thread: what has the keyboard inside this toolkit's content that another one shows, for messages; or null. */
+    String focusIn(Object content);
+
+    /** From a request thread, before another toolkit draws an image: has the content it shows of others painted anew. */
+    void refresh() throws Exception;
 
     /** On the UI thread: the whole text of a text component that is no password field, else null. */
     String exactText(Object element);
@@ -91,8 +116,8 @@ public interface Toolkit extends Waiting.UiThread {
     /** On the UI thread: what one table cell shows. */
     String cell(Object element, Map<String, String> params);
 
-    /** On the UI thread: an image of element (ref is what the caller named), or of the front window if null. */
-    BufferedImage screenshot(Object element, String ref);
+    /** From a request thread: an image of element (ref is what the caller named), or of the front window if null. */
+    BufferedImage screenshot(Object element, String ref) throws Exception;
 
     Result click(Map<String, String> params) throws Exception;
 
