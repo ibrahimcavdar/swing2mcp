@@ -22,5 +22,6 @@ public class FxLabPane extends TabPane {
         getTabs().add(new Tab("Nodes", new LabNodesPane(status)));
         getTabs().add(new Tab("Gestures", new LabGesturesPane(status)));
         getTabs().add(new Tab("Life", new LabLifecyclePane(status)));
+        getTabs().add(new Tab("Lookalikes", new LabLookalikesPane(status)));
     }
 }

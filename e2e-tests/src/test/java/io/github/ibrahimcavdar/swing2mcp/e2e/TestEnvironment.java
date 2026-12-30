@@ -1,6 +1,7 @@
 package io.github.ibrahimcavdar.swing2mcp.e2e;
 
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
@@ -18,6 +19,19 @@ final class TestEnvironment {
     /** Swing needs a display; on a headless machine the tests are skipped (CI uses xvfb-run). */
     static void requireDisplay() {
         assumeFalse(GraphicsEnvironment.isHeadless(), "no display: run under xvfb-run to include these tests");
+    }
+
+    /** JavaFX is part of some Java 8 builds only; a newer Java takes the OpenJFX beside the demo's jar. */
+    static void requireJavaFx() throws IOException {
+        if (!Files.exists(fxDemoDir().resolve("target/demo-fx.jar"))) {
+            throw new IOException("demo-fx is not built. Run the tests with mvn verify or mvn install of the whole project.");
+        }
+        Path home = Path.of(java()).toAbsolutePath().getParent().getParent();
+        for (String lib : new String[]{"lib/", "jre/lib/"}) { // a JRE, a JDK
+            if (Files.exists(home.resolve(lib + "rt.jar"))) {
+                assumeTrue(Files.exists(home.resolve(lib + "ext/jfxrt.jar")), java() + " is a Java 8 without JavaFX");
+            }
+        }
     }
 
     static McpSession startServer(String name) throws IOException {
@@ -68,6 +82,15 @@ final class TestEnvironment {
     /** A shell command for launch_app, to be run in {@link #demoDir()}. */
     static String demoCommand() {
         return "\"" + java() + "\" -jar target/demo-app.jar";
+    }
+
+    static Path fxDemoDir() {
+        return demoDir().resolveSibling("demo-fx");
+    }
+
+    /** The same for the JavaFX demo, to be run in {@link #fxDemoDir()}. */
+    static String fxDemoCommand() {
+        return "\"" + java() + "\" -jar target/demo-fx.jar";
     }
 
     static long pidIn(String text, String regex) {

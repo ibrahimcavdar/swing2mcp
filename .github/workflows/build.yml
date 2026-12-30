@@ -14,6 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Temurin has no JavaFX, and JavaFX 8 comes only with a Java. First, so that Maven gets the Java below.
+      - uses: actions/setup-java@v6
+        id: java8-with-javafx
+        with:
+          distribution: zulu
+          java-package: jdk+fx
+          java-version: 8
       # The last version listed is the one Maven runs on; the others are only installed.
       - uses: actions/setup-java@v6
         with:
@@ -30,6 +37,8 @@ jobs:
         run: xvfb-run -a mvn -B -ntp -Prelease -Dgpg.skip=true install
       - name: Test with the server and the application on Java 8
         run: xvfb-run -a mvn -B -ntp -pl e2e-tests verify -Dswing2mcp.testJava="$JAVA_HOME_8_X64/bin/java"
+      - name: Test with the server and the application on a Java 8 with JavaFX
+        run: xvfb-run -a mvn -B -ntp -pl e2e-tests verify -Dswing2mcp.testJava="${{ steps.java8-with-javafx.outputs.path }}/bin/java"
       - name: Test with the server and the application on Java 25
         run: xvfb-run -a mvn -B -ntp -pl e2e-tests verify -Dswing2mcp.testJava="$JAVA_HOME_25_X64/bin/java"
       # The site is published with the documents of the latest release; this builds it with the ones of
