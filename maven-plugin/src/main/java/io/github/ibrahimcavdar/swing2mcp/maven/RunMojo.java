@@ -15,6 +15,10 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -34,6 +38,12 @@ import java.util.jar.Manifest;
  *   mvn swing2mcp:run -Dswing2mcp.jar=target/app.jar
  *   mvn swing2mcp:run -Dswing2mcp.classesDirs=../core/target/classes,../ui/target/classes
  * </pre>
+ *
+ * A JavaFX project is started as {@code javafx:run} of the javafx-maven-plugin does: a main class given as
+ * {@code module/class} on the module path, and one that extends {@code Application} with the project's JavaFX
+ * as modules, because Java refuses to start it otherwise. The options and arguments configured for that plugin
+ * are passed on. On Java 8, which has no modules, both run on the class path with the JavaFX of that Java, without
+ * the options that Java 8 does not know.
  */
 @Mojo(name = "run", requiresDependencyResolution = ResolutionScope.RUNTIME, threadSafe = true)
 @Execute(phase = LifecyclePhase.COMPILE)
@@ -48,7 +58,10 @@ public class RunMojo extends AbstractMojo {
     @Parameter(defaultValue = "${plugin.artifactMap}", readonly = true, required = true)
     private Map<String, Artifact> pluginArtifacts;
 
-    /** Main class. If not set, the mainClass configured for another plugin (jar, assembly, exec...) is used. */
+    /**
+     * Main class, or module/class to start it on the module path. If not set, the mainClass configured for
+     * another plugin (jar, assembly, exec, javafx...) is used.
+     */
     @Parameter(property = "swing2mcp.mainClass")
     private String mainClass;
 
@@ -102,9 +115,13 @@ public class RunMojo extends AbstractMojo {
             description = jar.getName();
         } else {
             String main = mainClass != null ? mainClass : findMainClass();
-            command.add("-cp");
-            command.add(classpath());
-            command.add(main);
+            Xpp3Dom javaFxRun = javaFxRun(main);
+            command.addAll(optionsOf(javaFxRun));
+            command.addAll(launchOptions(main));
+            Xpp3Dom configured = javaFxRun == null ? null : javaFxRun.getChild("commandlineArgs");
+            if (args == null && configured != null) {
+                command.addAll(splitQuoted(configured.getValue()));
+            }
             description = main;
         }
         command.addAll(split(args));
@@ -148,13 +165,137 @@ public class RunMojo extends AbstractMojo {
         }
     }
 
-    private String classpath() throws MojoExecutionException {
+    /** The class path or module path, and the main class. */
+    private List<String> launchOptions(String main) throws MojoExecutionException {
         List<String> elements = new ArrayList<String>(extraClassesDirs());
         try {
             elements.addAll(project.getRuntimeClasspathElements());
         } catch (Exception e) {
             throw new MojoExecutionException("Cannot resolve the runtime classpath", e);
         }
+        boolean java8 = isJava8();
+        int slash = main.indexOf('/');
+        List<String> options = new ArrayList<String>();
+        if (slash > 0 && !java8) {
+            // everything is on the class path as well: that is where what no module asks for is found
+            options.addAll(Arrays.asList("--module-path", join(elements, File.pathSeparator),
+                    "-cp", classpath(elements), "--module", main));
+            return shortened(options);
+        }
+        String mainClassName = main.substring(slash + 1);
+        List<String> javaFx = java8 ? new ArrayList<String>() : javaFxJars();
+        if (!javaFx.isEmpty() && extendsApplication(mainClassName, elements)) {
+            options.addAll(Arrays.asList("--module-path", join(javaFx, File.pathSeparator),
+                    "--add-modules", "ALL-MODULE-PATH"));
+        }
+        options.addAll(Arrays.asList("-cp", classpath(elements), mainClassName));
+        return options;
+    }
+
+    private boolean isJava8() {
+        return Jvm.majorVersion(javaHome != null ? javaHome : new File(System.getProperty("java.home"))) == 8;
+    }
+
+    /** How the javafx-maven-plugin is configured to run this main class, or null. */
+    private Xpp3Dom javaFxRun(String main) {
+        Plugin plugin = project.getPlugin("org.openjfx:javafx-maven-plugin");
+        if (plugin == null) {
+            return null;
+        }
+        org.apache.maven.model.PluginExecution execution = plugin.getExecutionsAsMap().get("default-cli");
+        Xpp3Dom run = Xpp3Dom.mergeXpp3Dom(
+                execution == null || execution.getConfiguration() == null ? null
+                        : new Xpp3Dom((Xpp3Dom) execution.getConfiguration()), (Xpp3Dom) plugin.getConfiguration());
+        String configured = findElement(run, "mainClass");
+        return configured == null || configured.equals(main) ? run : null;
+    }
+
+    private List<String> optionsOf(Xpp3Dom javaFxRun) throws MojoExecutionException {
+        Xpp3Dom options = javaFxRun == null ? null : javaFxRun.getChild("options");
+        List<String> result = new ArrayList<String>();
+        List<String> unknown = new ArrayList<String>();
+        boolean java8 = isJava8();
+        boolean value = false;
+        for (Xpp3Dom child : options == null ? new Xpp3Dom[0] : options.getChildren()) {
+            String option = child.getValue() == null ? "" : child.getValue().trim();
+            if (option.length() == 0) {
+                continue;
+            }
+            // Java 8 has no option with two dashes; its value may be an option of its own here
+            boolean skip = java8 && (option.startsWith("--") || value && !option.startsWith("-"));
+            value = java8 && option.startsWith("--") && option.indexOf('=') < 0;
+            (skip ? unknown : result).add(option);
+        }
+        if (!unknown.isEmpty()) {
+            getLog().info("swing2mcp: left out, as Java 8 does not know them: " + join(unknown, " "));
+        }
+        return result;
+    }
+
+    /** The project's OpenJFX jars, without the empty ones that only stand for those of a platform. */
+    private List<String> javaFxJars() {
+        List<String> jars = new ArrayList<String>();
+        for (Artifact artifact : project.getArtifacts()) {
+            if ("org.openjfx".equals(artifact.getGroupId()) && artifact.getFile() != null
+                    && artifact.getClassifier() != null && artifact.getClassifier().length() > 0) {
+                jars.add(artifact.getFile().getPath());
+            }
+        }
+        return jars;
+    }
+
+    /** Whether Java would refuse the class with "JavaFX runtime components are missing" on the class path. */
+    private boolean extendsApplication(String className, List<String> elements) {
+        URLClassLoader loader = null;
+        try {
+            List<URL> urls = new ArrayList<URL>();
+            for (String element : elements) {
+                urls.add(new File(element).toURI().toURL());
+            }
+            loader = new URLClassLoader(urls.toArray(new URL[0]), ClassLoader.getSystemClassLoader().getParent());
+            Class<?> type = Class.forName(className, false, loader);
+            while (type != null && !type.getName().equals("javafx.application.Application")) {
+                type = type.getSuperclass();
+            }
+            return type != null;
+        } catch (UnsupportedClassVersionError e) {
+            getLog().debug("swing2mcp: Maven runs on an older Java than " + className + " is made for", e);
+            return true; // cannot tell; as modules, JavaFX works for other main classes too
+        } catch (Exception e) {
+            return false; // Java itself will say what is wrong with it
+        } catch (LinkageError e) {
+            return false;
+        } finally {
+            if (loader != null) {
+                try {
+                    loader.close();
+                } catch (IOException ignored) {
+                    // nothing to do
+                }
+            }
+        }
+    }
+
+    /** Options too long for a Windows command line go into a file, which Java 9 and newer read. */
+    private List<String> shortened(List<String> options) throws MojoExecutionException {
+        if (join(options, " ").length() <= MAX_INLINE_CLASSPATH) {
+            return options;
+        }
+        StringBuilder text = new StringBuilder();
+        for (String option : options) {
+            text.append('"').append(option.replace("\\", "\\\\")).append("\"\n");
+        }
+        File file = new File(project.getBuild().getDirectory(), "swing2mcp/java-options.txt");
+        file.getParentFile().mkdirs();
+        try {
+            Files.write(file.toPath(), text.toString().getBytes(Charset.defaultCharset()));
+        } catch (IOException e) {
+            throw new MojoExecutionException("Cannot write " + file, e);
+        }
+        return Arrays.asList("@" + file.getAbsolutePath());
+    }
+
+    private String classpath(List<String> elements) throws MojoExecutionException {
         String inline = join(elements, File.pathSeparator);
         if (inline.length() <= MAX_INLINE_CLASSPATH) {
             return inline;
@@ -251,6 +392,30 @@ public class RunMojo extends AbstractMojo {
             return new ArrayList<String>();
         }
         return Arrays.asList(value.trim().split("\\s+"));
+    }
+
+    /** As {@link #split}, but what is in quotes stays together. */
+    private static List<String> splitQuoted(String value) {
+        List<String> parts = new ArrayList<String>();
+        StringBuilder part = null;
+        char quote = 0;
+        for (char c : (value == null ? "" : value).toCharArray()) {
+            if (quote != 0 ? c == quote : c == '"' || c == '\'') {
+                quote = quote != 0 ? 0 : c;
+                part = part == null ? new StringBuilder() : part;
+            } else if (quote == 0 && Character.isWhitespace(c)) {
+                if (part != null) {
+                    parts.add(part.toString());
+                }
+                part = null;
+            } else {
+                part = (part == null ? new StringBuilder() : part).append(c);
+            }
+        }
+        if (part != null) {
+            parts.add(part.toString());
+        }
+        return parts;
     }
 
     private static String join(List<String> parts, String separator) {
