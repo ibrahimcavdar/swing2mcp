@@ -6,6 +6,11 @@ between releases.
 
 ## Unreleased
 
+### Fixed
+
+- `launch_app` connects to the application, and no longer to Maven or Gradle, when one of them starts it.
+- `spring_beans` finds the Spring context every time on Java 9 and newer.
+
 ## 0.2.0 - 2026-12-03
 
 ### Added

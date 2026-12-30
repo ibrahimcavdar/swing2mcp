@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ public final class Apps {
     }
 
     private static final String AGENT_RESOURCE = "/swing2mcp/swing2mcp-agent.jar";
+    private static final long NAMELESS_NANOS = Duration.ofSeconds(3).toNanos();
 
     private final Path home;
     private final Path registrations;
@@ -182,13 +184,34 @@ public final class Apps {
             before.add(app.pid);
         }
         Process process = builder.start();
+        AppInfo buildTool = null;
+        Map<Long, Long> nameless = new HashMap<Long, Long>();
+        int looks = 0;
         long deadline = System.nanoTime() + timeout.toNanos();
         while (System.nanoTime() < deadline) {
             // On Java 8 the pids of the started processes are unknown: any new application is taken.
             Set<Long> family = Processes.family(process);
             AppInfo fallback = null;
+            boolean ask = looks++ % 10 == 0;
             for (AppInfo app : list()) {
-                if (family != null && family.contains(app.pid)) {
+                boolean ours = family != null && family.contains(app.pid);
+                if ((ours || !before.contains(app.pid)) && app.command.isEmpty()) {
+                    // A native launcher, or the "java -version" with which mvn.cmd looks what it can use. The
+                    // latter ends at once, but not if it is connected to.
+                    Long since = nameless.get(app.pid);
+                    if (since == null) {
+                        nameless.put(app.pid, System.nanoTime());
+                    }
+                    if (since == null || System.nanoTime() - since < NAMELESS_NANOS) {
+                        continue;
+                    }
+                }
+                if ((ours || !before.contains(app.pid)) && isBuildTool(app)
+                        && !(ask && hasWindows(app))) {
+                    buildTool = app;
+                    continue;
+                }
+                if (ours) {
                     connect(app.pid);
                     return launched(app, log);
                 }
@@ -196,7 +219,7 @@ public final class Apps {
                     fallback = app;
                 }
             }
-            if (fallback != null && (family == null || !process.isAlive())) {
+            if (fallback != null && (family == null || !process.isAlive() || buildTool != null)) {
                 // e.g. the command handed the work to a detached JVM
                 connect(fallback.pid);
                 return launched(fallback, log);
@@ -207,7 +230,34 @@ public final class Apps {
             }
             Thread.sleep(100);
         }
+        if (buildTool != null && process.isAlive()) {
+            connect(buildTool.pid);
+            return launched(buildTool, log);
+        }
         return failure("The agent did not report within " + timeout.getSeconds() + " s.", log);
+    }
+
+    /**
+     * Maven or Gradle, as in {@code mvn exec:exec}: a Java process that gets the agent too, but usually starts
+     * the application in another one a little later. If it runs the application itself, that one opens windows.
+     */
+    private static boolean isBuildTool(AppInfo app) {
+        return app.command.startsWith("org.codehaus.plexus.classworlds.launcher.Launcher")
+                || app.command.startsWith("org.gradle.");
+    }
+
+    private static boolean hasWindows(AppInfo app) {
+        try {
+            String ping = new AgentClient(app.pid, app.port, app.token).get("/ping", null, Duration.ofSeconds(3));
+            for (String line : ping.split("\n")) {
+                if (line.startsWith("windows=")) {
+                    return line.trim().length() > "windows=".length();
+                }
+            }
+        } catch (Exception e) {
+            // starting or ending
+        }
+        return false;
     }
 
     /**
